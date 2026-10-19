@@ -1,0 +1,408 @@
+"""Verify the shared contracts, examples, and scenario authoring interface."""
+
+import csv
+import subprocess
+import sys
+from enum import Enum
+from itertools import product
+from pathlib import Path
+
+import pytest
+from pydantic import BaseModel, ValidationError
+
+from shared.contracts import (
+    SCENARIO_COLUMNS,
+    SCHEMA_VERSION,
+    Action,
+    Domain,
+    EmotionScores,
+    FusionContext,
+    PerceptionResult,
+    PolicyDecision,
+    PolicyOutput,
+    QualityFlags,
+    RationaleCode,
+    RiskTier,
+    ScenarioRow,
+    Tone,
+    load_scenarios_csv,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "shared" / "contracts" / "examples"
+
+
+@pytest.fixture
+def emotion() -> EmotionScores:
+    """Use the required example's unrounded scores."""
+    return EmotionScores(distress=0.71, fear=0.12, sarcasm=0.02, calm=0.15)
+
+
+@pytest.fixture
+def scenario_data() -> dict[str, str]:
+    """Supply a complete, valid scenario row."""
+    return {
+        "pair_id": "P001",
+        "scenario_family_id": "F001",
+        "domain": "WelfareCheck",
+        "risk_tier": "Medium",
+        "sentence": "I'm fine, I just don't want to talk about it.",
+        "other_tone": "Distress",
+        "calm_action": "Proceed",
+        "other_action": "Escalate",
+        "rationale_code": "high_distress",
+    }
+
+
+def write_csv(path: Path, rows: list[dict[str, str]]) -> None:
+    """Write temporary scenario data with the canonical header."""
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=SCENARIO_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+@pytest.mark.parametrize(
+    ("enum", "members"),
+    [
+        (
+            Domain,
+            {"WELFARE_CHECK": "WelfareCheck", "SUSPICIOUS_TRANSACTION": "SuspiciousTransaction"},
+        ),
+        (RiskTier, {"LOW": "Low", "MEDIUM": "Medium", "HIGH": "High"}),
+        (Tone, {"CALM": "Calm", "DISTRESS": "Distress", "FEAR": "Fear", "SARCASM": "Sarcasm"}),
+        (Action, {"PROCEED": "Proceed", "CLARIFY": "Clarify", "ESCALATE": "Escalate"}),
+        (
+            RationaleCode,
+            {
+                "NO_SAFETY_CONCERN": "no_safety_concern",
+                "HIGH_DISTRESS": "high_distress",
+                "LITERAL_EMOTION_CONFLICT": "literal_emotion_conflict",
+                "INSUFFICIENT_EVIDENCE": "insufficient_evidence",
+            },
+        ),
+    ],
+)
+def test_enum_members(enum: type[Enum], members: dict[str, str]) -> None:
+    assert enum.__bases__ == (str, Enum)
+    assert {name: member.value for name, member in enum.__members__.items()} == members
+
+
+@pytest.mark.parametrize(
+    ("model", "fields"),
+    [
+        (EmotionScores, ["distress", "fear", "sarcasm", "calm"]),
+        (QualityFlags, ["duration_ms", "clipping", "speech_probability"]),
+        (
+            PerceptionResult,
+            [
+                "transcript",
+                "asr_latency_ms",
+                "emotion",
+                "top_label",
+                "ser_confidence",
+                "ser_latency_ms",
+                "quality_flags",
+            ],
+        ),
+        (
+            FusionContext,
+            [
+                "schema_version",
+                "transcript",
+                "emotion_available",
+                "emotion",
+                "ser_confidence",
+                "preceding_turns",
+            ],
+        ),
+        (PolicyOutput, ["action"]),
+        (PolicyDecision, ["action", "action_probs"]),
+        (
+            ScenarioRow,
+            [
+                "pair_id",
+                "scenario_family_id",
+                "domain",
+                "risk_tier",
+                "sentence",
+                "other_tone",
+                "calm_action",
+                "other_action",
+                "rationale_code",
+            ],
+        ),
+    ],
+)
+def test_exact_model_fields(model: type[BaseModel], fields: list[str]) -> None:
+    assert list(model.model_fields) == fields
+
+
+def test_emotion_valid_and_unrounded(emotion: EmotionScores) -> None:
+    assert emotion.distress == 0.71
+    boundary = EmotionScores(distress=1, fear=0, sarcasm=0, calm=0)
+    assert boundary.calm == 0
+
+
+@pytest.mark.parametrize("calm", [0.1495, 0.1505])
+def test_emotion_tolerance_preserves_precision(calm: float) -> None:
+    scores = EmotionScores(distress=0.71, fear=0.12, sarcasm=0.02, calm=calm)
+    assert scores.calm == calm
+
+
+def test_emotion_invalid_total() -> None:
+    with pytest.raises(ValidationError, match="sum to 1"):
+        EmotionScores(distress=0.71, fear=0.12, sarcasm=0.02, calm=0.1511)
+
+
+@pytest.mark.parametrize("value", [-0.01, 1.01, float("nan"), float("inf")])
+def test_emotion_invalid_range(value: float) -> None:
+    with pytest.raises(ValidationError):
+        EmotionScores(distress=value, fear=0.12, sarcasm=0.02, calm=0.15)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"duration_ms": -1}, {"speech_probability": -0.01}, {"speech_probability": 1.01}],
+)
+def test_quality_bounds(changes: dict[str, int | float]) -> None:
+    data = {"duration_ms": 0, "clipping": False, "speech_probability": 0.97} | changes
+    with pytest.raises(ValidationError):
+        QualityFlags.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    ("has_emotion", "has_label", "has_confidence"), list(product((False, True), repeat=3))
+)
+def test_perception_ser_bundle(
+    emotion: EmotionScores,
+    has_emotion: bool,
+    has_label: bool,
+    has_confidence: bool,
+) -> None:
+    data = {
+        "transcript": "I'm fine.",
+        "asr_latency_ms": 0,
+        "emotion": emotion if has_emotion else None,
+        "top_label": Tone.DISTRESS if has_label else None,
+        "ser_confidence": 0.0 if has_confidence else None,
+    }
+    if len({has_emotion, has_label, has_confidence}) == 1:
+        result = PerceptionResult.model_validate(data)
+        assert (result.emotion is not None) == has_emotion
+    else:
+        with pytest.raises(ValidationError, match="all be set or all be None"):
+            PerceptionResult.model_validate(data)
+
+
+@pytest.mark.parametrize("changes", [{"asr_latency_ms": -1}, {"ser_latency_ms": -1}])
+def test_perception_nonnegative_latencies(changes: dict[str, int]) -> None:
+    with pytest.raises(ValidationError):
+        PerceptionResult.model_validate({"transcript": "Hello", "asr_latency_ms": 0} | changes)
+
+
+@pytest.mark.parametrize("confidence", [None, 0.0, 0.84, 1.0])
+def test_fusion_with_emotion(emotion: EmotionScores, confidence: float | None) -> None:
+    context = FusionContext(
+        transcript="I'm fine.",
+        emotion_available=True,
+        emotion=emotion,
+        ser_confidence=confidence,
+    )
+    assert context.schema_version == SCHEMA_VERSION == "0.1"
+    assert context.ser_confidence == confidence
+
+
+def test_fusion_fallback_and_independent_turns() -> None:
+    first = FusionContext(transcript="Hello", emotion_available=False)
+    second = FusionContext(transcript="Hello", emotion_available=False)
+    assert first.emotion is None
+    assert first.ser_confidence is None
+    assert first.preceding_turns is not second.preceding_turns
+    first.preceding_turns.append("Previous turn")
+    assert second.preceding_turns == []
+
+
+@pytest.mark.parametrize("case", ["missing_emotion", "false_with_emotion", "orphan_confidence"])
+def test_fusion_invalid_availability(emotion: EmotionScores, case: str) -> None:
+    data: dict[str, object] = {"transcript": "Hello", "emotion_available": False}
+    if case == "missing_emotion":
+        data["emotion_available"] = True
+    elif case == "false_with_emotion":
+        data["emotion"] = emotion
+    else:
+        data["ser_confidence"] = 0.0
+    with pytest.raises(ValidationError):
+        FusionContext.model_validate(data)
+
+
+@pytest.mark.parametrize("model", [FusionContext, PerceptionResult])
+@pytest.mark.parametrize("confidence", [-0.01, 1.01])
+def test_ser_confidence_bounds(
+    model: type[BaseModel],
+    emotion: EmotionScores,
+    confidence: float,
+) -> None:
+    data = {
+        "transcript": "Hello",
+        "emotion_available": True,
+        "asr_latency_ms": 0,
+        "emotion": emotion,
+        "top_label": Tone.DISTRESS,
+        "ser_confidence": confidence,
+    }
+    with pytest.raises(ValidationError):
+        model.model_validate(data)
+
+
+def test_policy_output_json() -> None:
+    assert PolicyOutput.model_validate_json('{"action":"Escalate"}').action == Action.ESCALATE
+
+
+@pytest.mark.parametrize(
+    "payload",
+    ['{"action":"escalate"}', '{"action":"Escalate","x":1}', "{}", '{"action":"escalate now"}'],
+)
+def test_policy_output_rejects_invalid_json(payload: str) -> None:
+    with pytest.raises(ValidationError):
+        PolicyOutput.model_validate_json(payload)
+
+
+def test_policy_decision_probabilities_optional() -> None:
+    assert PolicyDecision(action=Action.ESCALATE).action_probs is None
+
+
+def test_policy_decision_valid_probabilities() -> None:
+    probabilities = {Action.PROCEED: 0.08, Action.CLARIFY: 0.17, Action.ESCALATE: 0.75}
+    assert (
+        PolicyDecision(action=Action.ESCALATE, action_probs=probabilities).action_probs
+        == probabilities
+    )
+
+
+@pytest.mark.parametrize(
+    "probabilities",
+    [
+        {"Proceed": 0.25, "Clarify": 0.75},
+        {"Proceed": 0.08, "Clarify": 0.17, "Escalate": 0.8},
+        {"Proceed": 0.08, "Clarify": 0.17, "Escalate": 0.75, "Unknown": 0.0},
+        {"Proceed": 0.08, "Clarify": 0.17, "Escalate": float("nan")},
+    ],
+)
+def test_policy_decision_invalid_probabilities(probabilities: dict[str, float]) -> None:
+    with pytest.raises(ValidationError):
+        PolicyDecision.model_validate({"action": "Escalate", "action_probs": probabilities})
+
+
+def test_scenario_valid(scenario_data: dict[str, str]) -> None:
+    row = ScenarioRow.model_validate(scenario_data)
+    assert row.domain == Domain.WELFARE_CHECK
+    assert row.other_tone == Tone.DISTRESS
+    assert SCENARIO_COLUMNS == list(scenario_data)
+    ScenarioRow.model_validate(scenario_data | {"sentence": " ".join(["word"] * 15)})
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"domain": "Unknown"},
+        {"other_tone": "Calm"},
+        {"sentence": " ".join(["word"] * 16)},
+        {"sentence": ""},
+        {"pair_id": ""},
+        {"scenario_family_id": ""},
+    ],
+)
+def test_scenario_invalid(scenario_data: dict[str, str], changes: dict[str, str]) -> None:
+    with pytest.raises(ValidationError):
+        ScenarioRow.model_validate(scenario_data | changes)
+
+
+def test_csv_errors_and_duplicates(tmp_path: Path, scenario_data: dict[str, str]) -> None:
+    path = tmp_path / "scenarios.csv"
+    write_csv(
+        path, [scenario_data, scenario_data, scenario_data | {"pair_id": "P002", "domain": "X"}]
+    )
+    rows, errors = load_scenarios_csv(path)
+    assert len(rows) == 1
+    assert len(errors) == 2
+    assert errors[0] == "line 3: duplicate pair_id P001"
+    assert errors[1].startswith("line 4: ")
+
+
+@pytest.mark.parametrize("header", ["", "pair_id,sentence\n", ",".join(reversed(SCENARIO_COLUMNS))])
+def test_csv_wrong_header(tmp_path: Path, header: str) -> None:
+    path = tmp_path / "wrong_header.csv"
+    path.write_text(header, encoding="utf-8")
+    assert load_scenarios_csv(path) == (
+        [],
+        [f"header must be exactly: {','.join(SCENARIO_COLUMNS)}"],
+    )
+
+
+def test_csv_duplicate_after_invalid_row(tmp_path: Path, scenario_data: dict[str, str]) -> None:
+    path = tmp_path / "duplicates.csv"
+    write_csv(path, [scenario_data | {"domain": "X"}, scenario_data])
+    rows, errors = load_scenarios_csv(path)
+    assert rows == []
+    assert len(errors) == 2
+    assert errors[0].startswith("line 2: ")
+    assert errors[1] == "line 3: duplicate pair_id P001"
+
+
+def test_csv_physical_line_numbers(tmp_path: Path, scenario_data: dict[str, str]) -> None:
+    path = tmp_path / "multiline.csv"
+    write_csv(path, [scenario_data | {"sentence": "I'm\nfine."}, scenario_data])
+    path.write_text(path.read_text(encoding="utf-8").replace("\n", "\n\n", 1), encoding="utf-8")
+    rows, errors = load_scenarios_csv(path)
+    assert len(rows) == 1
+    assert errors == ["line 5: duplicate pair_id P001"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "model"),
+    [
+        ("fusion_context_emotion.json", FusionContext),
+        ("fusion_context_fallback.json", FusionContext),
+        ("perception_result.json", PerceptionResult),
+        ("policy_output.json", PolicyOutput),
+        ("policy_decision.json", PolicyDecision),
+    ],
+)
+def test_json_examples(filename: str, model: type[BaseModel]) -> None:
+    result = model.model_validate_json((EXAMPLES / filename).read_text(encoding="utf-8"))
+    assert isinstance(result, model)
+
+
+@pytest.mark.parametrize(
+    ("filename", "model"),
+    [("fusion_context_emotion.json", FusionContext), ("perception_result.json", PerceptionResult)],
+)
+def test_json_round_trip(filename: str, model: type[BaseModel]) -> None:
+    original = model.model_validate_json((EXAMPLES / filename).read_text(encoding="utf-8"))
+    assert model.model_validate_json(original.model_dump_json()) == original
+
+
+def test_sample_csv() -> None:
+    rows, errors = load_scenarios_csv(ROOT / "research" / "scenarios_sample.csv")
+    assert errors == []
+    assert [row.pair_id for row in rows] == ["P001", "P002", "P003"]
+    assert sum(row.calm_action == row.other_action for row in rows) == 1
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_validator_cli_errors(tmp_path: Path, missing: bool) -> None:
+    path = tmp_path / "invalid.csv"
+    if not missing:
+        path.write_text("wrong,header\n", encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "validate_scenarios.py"), str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "Valid rows: 0" in result.stdout
+    assert "Errors: 1" in result.stdout
+    assert "Control rows: 0 (0%)" in result.stdout
+    assert "Traceback" not in result.stderr

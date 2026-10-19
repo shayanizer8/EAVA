@@ -7,6 +7,8 @@ decision model chooses `Proceed`, `Clarify`, or `Escalate`; a response LLM phras
 spoken reply, which text-to-speech speaks. Day 1 provides only the repository skeleton,
 Python environment, and self-check script.
 
+See [shared contracts](shared/contracts/README.md) for the versioned pipeline data shapes.
+
 ## Folders
 
 | Directory | Responsibility |

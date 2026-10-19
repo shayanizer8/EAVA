@@ -1,0 +1,9 @@
+{
+  "transcript": "I'm fine, I just don't want to talk about it.",
+  "asr_latency_ms": 180,
+  "emotion": {"distress": 0.71, "fear": 0.12, "sarcasm": 0.02, "calm": 0.15},
+  "top_label": "Distress",
+  "ser_confidence": 0.84,
+  "ser_latency_ms": 95,
+  "quality_flags": {"duration_ms": 3400, "clipping": false, "speech_probability": 0.97}
+}
