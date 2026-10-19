@@ -101,6 +101,8 @@ class PolicyDecision(PolicyOutput):
         if self.action_probs is not None:
             if set(self.action_probs) != set(Action):
                 raise ValueError("action_probs must contain exactly Proceed, Clarify and Escalate")
+            if any(not 0 <= value <= 1 for value in self.action_probs.values()):
+                raise ValueError("action_probs values must be between 0 and 1 inclusive")
             if not isclose(fsum(self.action_probs.values()), 1.0, rel_tol=0.0, abs_tol=0.001):
                 raise ValueError("action_probs must sum to 1 within 0.001")
         return self
@@ -108,6 +110,8 @@ class PolicyDecision(PolicyOutput):
 
 class ScenarioRow(BaseModel):
     """One authored pair of calm and contrasting-tone decisions."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
     pair_id: str = Field(min_length=1)
     scenario_family_id: str = Field(min_length=1)

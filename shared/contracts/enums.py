@@ -1,19 +1,16 @@
 """Stable string values used verbatim by services and scenario CSV files."""
 
-# The contract requires (str, Enum), so preserve those bases instead of using StrEnum.
-# ruff: noqa: UP042
-
-from enum import Enum
+from enum import StrEnum
 
 
-class Domain(str, Enum):
+class Domain(StrEnum):
     """Supported caller scenario domains."""
 
     WELFARE_CHECK = "WelfareCheck"
     SUSPICIOUS_TRANSACTION = "SuspiciousTransaction"
 
 
-class RiskTier(str, Enum):
+class RiskTier(StrEnum):
     """Scenario risk levels."""
 
     LOW = "Low"
@@ -21,7 +18,7 @@ class RiskTier(str, Enum):
     HIGH = "High"
 
 
-class Tone(str, Enum):
+class Tone(StrEnum):
     """Canonical speech emotion labels."""
 
     CALM = "Calm"
@@ -30,7 +27,7 @@ class Tone(str, Enum):
     SARCASM = "Sarcasm"
 
 
-class Action(str, Enum):
+class Action(StrEnum):
     """The decision model's allowed actions."""
 
     PROCEED = "Proceed"
@@ -38,7 +35,7 @@ class Action(str, Enum):
     ESCALATE = "Escalate"
 
 
-class RationaleCode(str, Enum):
+class RationaleCode(StrEnum):
     """Stable reasons recorded while authoring scenarios."""
 
     NO_SAFETY_CONCERN = "no_safety_concern"

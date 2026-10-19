@@ -50,9 +50,11 @@ Missing keys, FFmpeg, or a GPU produce warnings and are expected on an unconfigu
 local machine. Missing base dependencies fail the check. Install the FFmpeg command-line
 tool separately and put it on PATH for later audio work.
 
-The ML requirements use the PyTorch CPU wheel index for local torch and torchaudio
-builds. Do not configure CUDA locally. GPU training in Phase 6 runs outside the local
-machine in Colab, Kaggle, or the university cluster.
+On a machine without a GPU, install the CPU build first with
+`pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu`, then run
+`pip install -r requirements/ml.txt`. On Colab, Kaggle, or a GPU machine, run
+`pip install -r requirements/ml.txt` directly. Do not configure CUDA locally. GPU training
+in Phase 6 runs outside the local machine in Colab, Kaggle, or the university cluster.
 
 ## Conventions
 

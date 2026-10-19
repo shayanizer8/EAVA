@@ -3,7 +3,7 @@
 import csv
 import subprocess
 import sys
-from enum import Enum
+from enum import StrEnum
 from itertools import product
 from pathlib import Path
 
@@ -83,9 +83,13 @@ def write_csv(path: Path, rows: list[dict[str, str]]) -> None:
         ),
     ],
 )
-def test_enum_members(enum: type[Enum], members: dict[str, str]) -> None:
-    assert enum.__bases__ == (str, Enum)
+def test_enum_members(enum: type[StrEnum], members: dict[str, str]) -> None:
+    assert enum.__bases__ == (StrEnum,)
     assert {name: member.value for name, member in enum.__members__.items()} == members
+    for member in enum:
+        assert str(member) == member.value
+        assert f"{member}" == member.value
+        assert member == member.value
 
 
 @pytest.mark.parametrize(
@@ -283,6 +287,26 @@ def test_policy_decision_valid_probabilities() -> None:
 @pytest.mark.parametrize(
     "probabilities",
     [
+        {"Proceed": 1.5, "Clarify": -0.3, "Escalate": -0.2},
+        {"Proceed": -0.1, "Clarify": 0.4, "Escalate": 0.7},
+    ],
+)
+def test_policy_decision_probability_ranges(probabilities: dict[str, float]) -> None:
+    with pytest.raises(ValidationError, match="between 0 and 1 inclusive"):
+        PolicyDecision.model_validate({"action": "Escalate", "action_probs": probabilities})
+
+
+def test_policy_decision_probability_boundaries() -> None:
+    probabilities = {Action.PROCEED: 1.0, Action.CLARIFY: 0.0, Action.ESCALATE: 0.0}
+    assert (
+        PolicyDecision(action=Action.PROCEED, action_probs=probabilities).action_probs
+        == probabilities
+    )
+
+
+@pytest.mark.parametrize(
+    "probabilities",
+    [
         {"Proceed": 0.25, "Clarify": 0.75},
         {"Proceed": 0.08, "Clarify": 0.17, "Escalate": 0.8},
         {"Proceed": 0.08, "Clarify": 0.17, "Escalate": 0.75, "Unknown": 0.0},
@@ -316,6 +340,28 @@ def test_scenario_valid(scenario_data: dict[str, str]) -> None:
 def test_scenario_invalid(scenario_data: dict[str, str], changes: dict[str, str]) -> None:
     with pytest.raises(ValidationError):
         ScenarioRow.model_validate(scenario_data | changes)
+
+
+@pytest.mark.parametrize("field", ["sentence", "pair_id", "scenario_family_id"])
+def test_scenario_whitespace_only(scenario_data: dict[str, str], field: str) -> None:
+    with pytest.raises(ValidationError):
+        ScenarioRow.model_validate(scenario_data | {field: " \t "})
+
+
+@pytest.mark.parametrize("field", ["sentence", "pair_id", "scenario_family_id"])
+def test_scenario_strips_surrounding_whitespace(scenario_data: dict[str, str], field: str) -> None:
+    row = ScenarioRow.model_validate(scenario_data | {field: f" \t{scenario_data[field]} \t "})
+    assert getattr(row, field) == scenario_data[field]
+
+
+def test_csv_whitespace_only_sentence(tmp_path: Path, scenario_data: dict[str, str]) -> None:
+    path = tmp_path / "whitespace.csv"
+    write_csv(path, [scenario_data, scenario_data | {"pair_id": "P002", "sentence": "   "}])
+    rows, errors = load_scenarios_csv(path)
+    assert len(rows) == 1
+    assert len(errors) == 1
+    assert errors[0].startswith("line 3: ")
+    assert "at least 1 character" in errors[0]
 
 
 def test_csv_errors_and_duplicates(tmp_path: Path, scenario_data: dict[str, str]) -> None:
@@ -376,7 +422,13 @@ def test_json_examples(filename: str, model: type[BaseModel]) -> None:
 
 @pytest.mark.parametrize(
     ("filename", "model"),
-    [("fusion_context_emotion.json", FusionContext), ("perception_result.json", PerceptionResult)],
+    [
+        ("fusion_context_emotion.json", FusionContext),
+        ("fusion_context_fallback.json", FusionContext),
+        ("perception_result.json", PerceptionResult),
+        ("policy_output.json", PolicyOutput),
+        ("policy_decision.json", PolicyDecision),
+    ],
 )
 def test_json_round_trip(filename: str, model: type[BaseModel]) -> None:
     original = model.model_validate_json((EXAMPLES / filename).read_text(encoding="utf-8"))
@@ -388,6 +440,14 @@ def test_sample_csv() -> None:
     assert errors == []
     assert [row.pair_id for row in rows] == ["P001", "P002", "P003"]
     assert sum(row.calm_action == row.other_action for row in rows) == 1
+
+
+def test_ml_requirements_are_portable() -> None:
+    lines = (ROOT / "requirements" / "ml.txt").read_text(encoding="utf-8").splitlines()
+    pins = [line.strip() for line in lines if line.strip() and not line.startswith("#")]
+    assert all(not pin.startswith("-") for pin in pins)
+    assert all("==" in pin and "+" not in pin for pin in pins)
+    assert "download.pytorch.org" not in "\n".join(pins)
 
 
 @pytest.mark.parametrize("missing", [False, True])
