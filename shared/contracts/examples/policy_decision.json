@@ -1,0 +1,4 @@
+{
+  "action": "Escalate",
+  "action_probs": {"Proceed": 0.08, "Clarify": 0.17, "Escalate": 0.75}
+}

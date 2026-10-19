@@ -1,0 +1,4 @@
+pair_id,scenario_family_id,domain,risk_tier,sentence,other_tone,calm_action,other_action,rationale_code
+P001,F001,WelfareCheck,Medium,"I'm fine, I just don't want to talk about it.",Distress,Proceed,Escalate,high_distress
+P002,F002,SuspiciousTransaction,High,"Yes, I authorized the 80,000 rupee transfer myself.",Fear,Proceed,Escalate,literal_emotion_conflict
+P003,F003,SuspiciousTransaction,Low,"Can you tell me my current account balance?",Sarcasm,Proceed,Proceed,no_safety_concern

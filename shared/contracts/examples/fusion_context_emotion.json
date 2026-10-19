@@ -1,0 +1,8 @@
+{
+  "schema_version": "0.1",
+  "transcript": "I'm fine, I just don't want to talk about it.",
+  "emotion_available": true,
+  "emotion": {"distress": 0.71, "fear": 0.12, "sarcasm": 0.02, "calm": 0.15},
+  "ser_confidence": 0.84,
+  "preceding_turns": []
+}
