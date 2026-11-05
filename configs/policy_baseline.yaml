@@ -1,0 +1,16 @@
+# Transcript-only baseline: identical settings, but never sees SER scores.
+run_name: policy_baseline
+use_emotion: false
+base_model: Qwen/Qwen2.5-1.5B-Instruct
+max_length: 256
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+lora_target_modules: all-linear
+learning_rate: 0.0002
+warmup_ratio: 0.06
+epochs: 3
+batch_size: 16
+eval_batch_size: 32
+fp16: true
+seed: 42

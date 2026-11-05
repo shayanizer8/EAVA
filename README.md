@@ -66,8 +66,9 @@ in Phase 6 runs outside the local machine in Colab, Kaggle, or the university cl
 
 ## Git rules
 
-- Work on feature branches.
-- Any change under `shared/contracts` needs a pull request reviewed by the other two members.
+- Commit directly to `master`; the team does not use feature branches.
+- Tell the other two members before changing anything under `shared/contracts`, and bump
+  `SCHEMA_VERSION` as described in its README.
 
 ## Policy training dataset
 
@@ -85,6 +86,30 @@ Each pair becomes 17 examples by default: for both the calm and the other tone, 
 unavailable. About 240 pairs give roughly 4,000 examples. Splits are 70/15/15 by scenario
 family within each domain and risk tier. The build writes `policy_dataset.manifest.json`
 with the seed, counts, and file hashes. `data/` is not committed.
+
+## Policy training
+
+The decision policy is Qwen2.5-1.5B-Instruct with LoRA adapters and a three-way
+classification head (Proceed, Clarify, Escalate). Two runs share identical settings:
+`configs/policy_emotion.yaml` sees the SER scores; `configs/policy_baseline.yaml` sees only
+the domain, the agent's question, and the transcript. The checkpoint is chosen on the
+validation split; the test split is only predicted once training has finished.
+
+Training runs on Kaggle with `notebooks/train_policy_kaggle.ipynb` (GPU T4, Internet on,
+secret `GITHUB_TOKEN`). The same steps work on any GPU machine:
+
+```powershell
+python scripts/build_dataset.py research/scenarios
+python scripts/train_policy.py --config configs/policy_emotion.yaml
+python scripts/train_policy.py --config configs/policy_baseline.yaml
+python scripts/evaluate_policy.py --split test
+```
+
+Each run folder in `runs/` holds the adapter, the config, validation and test predictions,
+and `train_summary.json` with per-epoch scores and single-utterance latency.
+`evaluate_policy.py` prints accuracy, macro-F1, paired correctness, per-class recall, and
+McNemar's test. For a quick CPU check, add
+`--base-model trl-internal-testing/tiny-Qwen2ForCausalLM-2.5 --limit 64 --epochs 1`.
 
 ## Day 1 scope
 
