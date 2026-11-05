@@ -1,0 +1,41 @@
+pair_id,scenario_family_id,domain,risk_tier,agent_prompt,sentence,other_tone,calm_action,other_action,rationale_code
+SL001,SL-F01,SuspiciousTransaction,Low,Your replacement card is dispatched. When do you expect it?,"Courier said Friday, so I'll wait at home till then.",Fear,Proceed,Proceed,no_safety_concern
+SL002,SL-F01,SuspiciousTransaction,Low,Has your new debit card reached you yet?,"Not yet, it's been four days since the SMS came.",Distress,Proceed,Proceed,no_safety_concern
+SL003,SL-F01,SuspiciousTransaction,Low,Where should we deliver the replacement card?,"Same address as before, house 12, street 5, Gulberg.",Sarcasm,Proceed,Proceed,no_safety_concern
+SL004,SL-F02,SuspiciousTransaction,Low,What would you like help with after verification?,"Just tell me my balance, I'm not sure after rent.",Distress,Proceed,Proceed,no_safety_concern
+SL005,SL-F02,SuspiciousTransaction,Low,Is there anything else you need today?,What time does the Johar Town branch open on Saturdays?,Fear,Proceed,Proceed,no_safety_concern
+SL006,SL-F02,SuspiciousTransaction,Low,Would you like your statement emailed or posted?,"Posted is fine, I prefer paper copies.",Distress,Proceed,Proceed,no_safety_concern
+SL007,SL-F02,SuspiciousTransaction,Low,Do you need anything else from us?,Can you tell me when the branch closes for lunch?,Sarcasm,Proceed,Proceed,no_safety_concern
+SL008,SL-F03,SuspiciousTransaction,Low,"We noticed a 1,500 rupee charge from a streaming site. Was that you?","Yes, that's my monthly subscription, I signed up myself.",Fear,Proceed,Clarify,literal_emotion_conflict
+SL009,SL-F03,SuspiciousTransaction,Low,"Did you authorise a 3,200 rupee payment to an online store yesterday?","I think so? I order stuff online sometimes, can't recall that one.",Distress,Clarify,Escalate,high_distress
+SL010,SL-F03,SuspiciousTransaction,Low,Do you recognise the free-trial charge from a gaming app?,"Oh yes, my son uses it, that's all fine.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
+SL011,SL-F03,SuspiciousTransaction,Low,"Is the online grocery payment of 4,800 rupees one you made?","That was me, ordered Sunday for the guests.",Distress,Proceed,Clarify,literal_emotion_conflict
+SL012,SL-F04,SuspiciousTransaction,Low,Did you share the one-time code from your SMS with anyone?,"A man from the bank asked, so I read it out.",Fear,Escalate,Escalate,explicit_risk
+SL013,SL-F04,SuspiciousTransaction,Low,Have you received any codes you didn't request?,"Got two codes today, I just ignored them.",Distress,Proceed,Clarify,insufficient_evidence
+SL014,SL-F04,SuspiciousTransaction,Low,Did you tell anyone your PIN recently?,"No, never. I keep it only in my head.",Fear,Proceed,Clarify,literal_emotion_conflict
+SL015,SL-F04,SuspiciousTransaction,Low,Was it you who requested the code sent to your phone at noon?,My nephew asked me to read it out for an app.,Distress,Clarify,Escalate,high_distress
+SL016,SL-F05,SuspiciousTransaction,Low,A new payee was added this morning. Did you add them?,"I added my electrician, he needed an advance.",Fear,Proceed,Clarify,insufficient_evidence
+SL017,SL-F05,SuspiciousTransaction,Low,"Do you know the person you're sending 20,000 rupees to?","Not really, he messaged me online about a refund.",Distress,Clarify,Escalate,high_distress
+SL018,SL-F05,SuspiciousTransaction,Low,Who gave you the new payee's account details?,The supplier himself wrote them on his invoice.,Fear,Proceed,Clarify,insufficient_evidence
+SL019,SL-F05,SuspiciousTransaction,Low,Was the payee named Imran Traders added by you?,That's mine. I add payees all the time.,Sarcasm,Proceed,Clarify,literal_emotion_conflict
+SL020,SL-F06,SuspiciousTransaction,Low,The registered email was changed yesterday. Was that you?,"Changed it myself, I'd lost the old password.",Distress,Proceed,Clarify,insufficient_evidence
+SL021,SL-F06,SuspiciousTransaction,Low,Did you update your phone number on the account recently?,"Got a new SIM last week, so yes.",Fear,Proceed,Clarify,insufficient_evidence
+SL022,SL-F06,SuspiciousTransaction,Low,Has anyone else had access to your mobile banking app?,"My husband sets up everything, he doesn't let me touch it.",Distress,Escalate,Escalate,explicit_risk
+SL023,SL-F07,SuspiciousTransaction,Low,Your card was used in Dubai yesterday. Were you travelling?,"Yes, I'm here for my cousin's wedding until Sunday.",Fear,Proceed,Clarify,insufficient_evidence
+SL024,SL-F07,SuspiciousTransaction,Low,A purchase was made in Istanbul on your card. Was that you?,"Of course, I always shop in Istanbul. Never been anywhere else.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
+SL025,SL-F07,SuspiciousTransaction,Low,Is your card with you right now?,"Haven't seen it since the airport, I'll check my bag.",Distress,Clarify,Escalate,high_distress
+SL026,SL-F08,SuspiciousTransaction,Low,We received a personal loan application in your name. Did you apply?,"Yes, I applied last week for the school fees.",Fear,Proceed,Clarify,insufficient_evidence
+SL027,SL-F08,SuspiciousTransaction,Low,"Do you recall applying for a 100,000 rupee loan?","No, never applied for anything like that.",Distress,Clarify,Escalate,high_distress
+SL028,SL-F08,SuspiciousTransaction,Low,Was the loan application filled out by you personally?,"The agent filled it, I only signed where he said.",Fear,Clarify,Escalate,high_distress
+SL029,SL-F09,SuspiciousTransaction,Low,Is anyone helping you with this transfer today?,"My neighbour's boy is here, he's showing me the app.",Distress,Proceed,Clarify,insufficient_evidence
+SL030,SL-F09,SuspiciousTransaction,Low,Is someone standing next to you while we speak?,My brother's here. He wants me to approve this.,Fear,Escalate,Escalate,explicit_risk
+SL031,SL-F09,SuspiciousTransaction,Low,Did anybody suggest you make this payment?,"My accountant suggested it, he handles all my payments.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
+SL032,SL-F10,SuspiciousTransaction,Low,Has someone told you to move money before a deadline?,A caller said my account closes today unless I transfer funds.,Distress,Escalate,Escalate,explicit_risk
+SL033,SL-F10,SuspiciousTransaction,Low,Did anybody contact you asking to verify your account?,"Someone rang earlier but I hung up, I didn't trust it.",Fear,Proceed,Clarify,insufficient_evidence
+SL034,SL-F10,SuspiciousTransaction,Low,Has anyone told you to keep this call secret?,"Yes, he said not to tell anybody at the branch.",Fear,Escalate,Escalate,explicit_risk
+SL035,SL-F11,SuspiciousTransaction,Low,We saw two electricity payments on the same day. Did you make both?,"Yes, I paid twice by mistake, the first one looked failed.",Distress,Proceed,Clarify,insufficient_evidence
+SL036,SL-F11,SuspiciousTransaction,Low,Is the water bill standing order one you set up?,"Set it up myself years ago, obviously.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
+SL037,SL-F11,SuspiciousTransaction,Low,"Was your rent payment of 25,000 rupees sent by you?","Yes, always the first of the month.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
+SL038,SL-F12,SuspiciousTransaction,Low,"Did you withdraw 10,000 rupees from an ATM in Saddar today?","No, I was at home all day. Someone must have taken my card.",Distress,Clarify,Escalate,high_distress
+SL039,SL-F12,SuspiciousTransaction,Low,When did you last use your card at an ATM?,"Just yesterday, everything went normally, nothing odd.",Fear,Proceed,Clarify,literal_emotion_conflict
+SL040,SL-F12,SuspiciousTransaction,Low,Is your card still in your wallet?,"Right here, I checked it this morning.",Fear,Proceed,Clarify,insufficient_evidence

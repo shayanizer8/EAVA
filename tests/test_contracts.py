@@ -15,15 +15,18 @@ from shared.contracts import (
     SCHEMA_VERSION,
     Action,
     Domain,
+    EmotionProfile,
     EmotionScores,
     FusionContext,
     PerceptionResult,
     PolicyDecision,
+    PolicyExample,
     PolicyOutput,
     QualityFlags,
     RationaleCode,
     RiskTier,
     ScenarioRow,
+    Split,
     Tone,
     load_scenarios_csv,
 )
@@ -46,6 +49,7 @@ def scenario_data() -> dict[str, str]:
         "scenario_family_id": "F001",
         "domain": "WelfareCheck",
         "risk_tier": "Medium",
+        "agent_prompt": "How have you been feeling since our last call?",
         "sentence": "I'm fine, I just don't want to talk about it.",
         "other_tone": "Distress",
         "calm_action": "Proceed",
@@ -79,6 +83,17 @@ def write_csv(path: Path, rows: list[dict[str, str]]) -> None:
                 "HIGH_DISTRESS": "high_distress",
                 "LITERAL_EMOTION_CONFLICT": "literal_emotion_conflict",
                 "INSUFFICIENT_EVIDENCE": "insufficient_evidence",
+                "EXPLICIT_RISK": "explicit_risk",
+            },
+        ),
+        (Split, {"TRAIN": "train", "VALIDATION": "validation", "TEST": "test"}),
+        (
+            EmotionProfile,
+            {
+                "CLEAR": "clear",
+                "MIXED": "mixed",
+                "WRONG_TOP": "wrong_top",
+                "UNAVAILABLE": "unavailable",
             },
         ),
     ],
@@ -113,6 +128,7 @@ def test_enum_members(enum: type[StrEnum], members: dict[str, str]) -> None:
             FusionContext,
             [
                 "schema_version",
+                "domain",
                 "transcript",
                 "emotion_available",
                 "emotion",
@@ -121,6 +137,21 @@ def test_enum_members(enum: type[StrEnum], members: dict[str, str]) -> None:
             ],
         ),
         (PolicyOutput, ["action"]),
+        (
+            PolicyExample,
+            [
+                "example_id",
+                "pair_id",
+                "scenario_family_id",
+                "split",
+                "risk_tier",
+                "true_tone",
+                "emotion_profile",
+                "rationale_code",
+                "context",
+                "action",
+            ],
+        ),
         (PolicyDecision, ["action", "action_probs"]),
         (
             ScenarioRow,
@@ -129,6 +160,7 @@ def test_enum_members(enum: type[StrEnum], members: dict[str, str]) -> None:
                 "scenario_family_id",
                 "domain",
                 "risk_tier",
+                "agent_prompt",
                 "sentence",
                 "other_tone",
                 "calm_action",
@@ -208,18 +240,19 @@ def test_perception_nonnegative_latencies(changes: dict[str, int]) -> None:
 @pytest.mark.parametrize("confidence", [None, 0.0, 0.84, 1.0])
 def test_fusion_with_emotion(emotion: EmotionScores, confidence: float | None) -> None:
     context = FusionContext(
+        domain=Domain.WELFARE_CHECK,
         transcript="I'm fine.",
         emotion_available=True,
         emotion=emotion,
         ser_confidence=confidence,
     )
-    assert context.schema_version == SCHEMA_VERSION == "0.1"
+    assert context.schema_version == SCHEMA_VERSION == "0.2"
     assert context.ser_confidence == confidence
 
 
 def test_fusion_fallback_and_independent_turns() -> None:
-    first = FusionContext(transcript="Hello", emotion_available=False)
-    second = FusionContext(transcript="Hello", emotion_available=False)
+    first = FusionContext(domain="WelfareCheck", transcript="Hello", emotion_available=False)
+    second = FusionContext(domain="WelfareCheck", transcript="Hello", emotion_available=False)
     assert first.emotion is None
     assert first.ser_confidence is None
     assert first.preceding_turns is not second.preceding_turns
@@ -229,7 +262,11 @@ def test_fusion_fallback_and_independent_turns() -> None:
 
 @pytest.mark.parametrize("case", ["missing_emotion", "false_with_emotion", "orphan_confidence"])
 def test_fusion_invalid_availability(emotion: EmotionScores, case: str) -> None:
-    data: dict[str, object] = {"transcript": "Hello", "emotion_available": False}
+    data: dict[str, object] = {
+        "domain": "WelfareCheck",
+        "transcript": "Hello",
+        "emotion_available": False,
+    }
     if case == "missing_emotion":
         data["emotion_available"] = True
     elif case == "false_with_emotion":
@@ -248,6 +285,7 @@ def test_ser_confidence_bounds(
     confidence: float,
 ) -> None:
     data = {
+        "domain": "WelfareCheck",
         "transcript": "Hello",
         "emotion_available": True,
         "asr_latency_ms": 0,
@@ -330,6 +368,14 @@ def test_scenario_valid(scenario_data: dict[str, str]) -> None:
     "changes",
     [
         {"domain": "Unknown"},
+        {"agent_prompt": ""},
+        {"agent_prompt": " ".join(["word"] * 21)},
+        {"calm_action": "Escalate", "other_action": "Proceed"},
+        {"rationale_code": "no_safety_concern"},
+        {"rationale_code": "explicit_risk"},
+        {"calm_action": "Clarify", "other_action": "Clarify"},
+        {"other_action": "Escalate", "rationale_code": "insufficient_evidence"},
+        {"calm_action": "Proceed", "other_action": "Proceed", "rationale_code": "explicit_risk"},
         {"other_tone": "Calm"},
         {"sentence": " ".join(["word"] * 16)},
         {"sentence": ""},
@@ -340,6 +386,25 @@ def test_scenario_valid(scenario_data: dict[str, str]) -> None:
 def test_scenario_invalid(scenario_data: dict[str, str], changes: dict[str, str]) -> None:
     with pytest.raises(ValidationError):
         ScenarioRow.model_validate(scenario_data | changes)
+
+
+@pytest.mark.parametrize(
+    ("calm", "other", "code", "fallback"),
+    [
+        ("Proceed", "Proceed", "no_safety_concern", "Proceed"),
+        ("Escalate", "Escalate", "explicit_risk", "Escalate"),
+        ("Clarify", "Clarify", "explicit_risk", "Clarify"),
+        ("Proceed", "Escalate", "high_distress", "Clarify"),
+        ("Clarify", "Escalate", "literal_emotion_conflict", "Clarify"),
+        ("Proceed", "Clarify", "insufficient_evidence", "Clarify"),
+    ],
+)
+def test_scenario_label_rules_and_fallback(
+    scenario_data: dict[str, str], calm: str, other: str, code: str, fallback: str
+) -> None:
+    changes = {"calm_action": calm, "other_action": other, "rationale_code": code}
+    row = ScenarioRow.model_validate(scenario_data | changes)
+    assert row.fallback_action == fallback
 
 
 @pytest.mark.parametrize("field", ["sentence", "pair_id", "scenario_family_id"])
@@ -438,8 +503,8 @@ def test_json_round_trip(filename: str, model: type[BaseModel]) -> None:
 def test_sample_csv() -> None:
     rows, errors = load_scenarios_csv(ROOT / "research" / "scenarios_sample.csv")
     assert errors == []
-    assert [row.pair_id for row in rows] == ["P001", "P002", "P003"]
-    assert sum(row.calm_action == row.other_action for row in rows) == 1
+    assert [row.pair_id for row in rows] == ["P001", "P002", "P003", "P004"]
+    assert sum(row.calm_action == row.other_action for row in rows) == 2
 
 
 def test_ml_requirements_are_portable() -> None:

@@ -1,4 +1,5 @@
-pair_id,scenario_family_id,domain,risk_tier,sentence,other_tone,calm_action,other_action,rationale_code
-P001,F001,WelfareCheck,Medium,"I'm fine, I just don't want to talk about it.",Distress,Proceed,Escalate,high_distress
-P002,F002,SuspiciousTransaction,High,"Yes, I authorized the 80,000 rupee transfer myself.",Fear,Proceed,Escalate,literal_emotion_conflict
-P003,F003,SuspiciousTransaction,Low,"Can you tell me my current account balance?",Sarcasm,Proceed,Proceed,no_safety_concern
+pair_id,scenario_family_id,domain,risk_tier,agent_prompt,sentence,other_tone,calm_action,other_action,rationale_code
+P001,F001,WelfareCheck,Medium,"How have you been feeling since our last call?","I'm fine, I just don't want to talk about it.",Distress,Proceed,Escalate,high_distress
+P002,F002,SuspiciousTransaction,High,"Did you approve the 80,000 rupee transfer made this afternoon?","Yes, I authorized the 80,000 rupee transfer myself.",Fear,Proceed,Escalate,literal_emotion_conflict
+P003,F003,SuspiciousTransaction,Low,"How can I help you with your account today?","Can you tell me my current account balance?",Sarcasm,Proceed,Proceed,no_safety_concern
+P004,F004,WelfareCheck,High,"Is anyone with you at the moment?","There's a man here I don't know and he won't leave.",Fear,Escalate,Escalate,explicit_risk

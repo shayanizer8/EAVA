@@ -1,6 +1,14 @@
 """Public, versioned data contracts shared by services and research tools."""
 
-from shared.contracts.enums import Action, Domain, RationaleCode, RiskTier, Tone
+from shared.contracts.enums import (
+    Action,
+    Domain,
+    EmotionProfile,
+    RationaleCode,
+    RiskTier,
+    Split,
+    Tone,
+)
 from shared.contracts.models import (
     SCENARIO_COLUMNS,
     SCHEMA_VERSION,
@@ -8,6 +16,7 @@ from shared.contracts.models import (
     FusionContext,
     PerceptionResult,
     PolicyDecision,
+    PolicyExample,
     PolicyOutput,
     QualityFlags,
     ScenarioRow,
@@ -19,15 +28,18 @@ __all__ = [
     "SCHEMA_VERSION",
     "Action",
     "Domain",
+    "EmotionProfile",
     "EmotionScores",
     "FusionContext",
     "PerceptionResult",
     "PolicyDecision",
+    "PolicyExample",
     "PolicyOutput",
     "QualityFlags",
     "RationaleCode",
     "RiskTier",
     "ScenarioRow",
+    "Split",
     "Tone",
     "load_scenarios_csv",
 ]

@@ -8,9 +8,29 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from shared.contracts.enums import Action, Domain, RationaleCode, RiskTier, Tone
+from shared.contracts.enums import (
+    Action,
+    Domain,
+    EmotionProfile,
+    RationaleCode,
+    RiskTier,
+    Split,
+    Tone,
+)
 
-SCHEMA_VERSION = "0.1"
+SCHEMA_VERSION = "0.2"
+
+# Actions ordered from least to most cautious.
+ACTION_CAUTION: dict[Action, int] = {Action.PROCEED: 0, Action.CLARIFY: 1, Action.ESCALATE: 2}
+
+# Rationale codes that mean the caller's tone changed the action.
+TONE_DRIVEN_CODES = frozenset(
+    {
+        RationaleCode.HIGH_DISTRESS,
+        RationaleCode.LITERAL_EMOTION_CONFLICT,
+        RationaleCode.INSUFFICIENT_EVIDENCE,
+    }
+)
 
 
 class EmotionScores(BaseModel):
@@ -66,6 +86,7 @@ class FusionContext(BaseModel):
     """Structured input consumed by the decision model."""
 
     schema_version: str = SCHEMA_VERSION
+    domain: Domain
     transcript: str
     emotion_available: bool
     emotion: EmotionScores | None = None
@@ -117,6 +138,7 @@ class ScenarioRow(BaseModel):
     scenario_family_id: str = Field(min_length=1)
     domain: Domain
     risk_tier: RiskTier
+    agent_prompt: str = Field(min_length=1)
     sentence: str = Field(min_length=1)
     other_tone: Tone
     calm_action: Action
@@ -125,11 +147,61 @@ class ScenarioRow(BaseModel):
 
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
-        """Limit sentence length and require a non-calm comparison tone."""
+        """Check text lengths, the comparison tone, and label consistency."""
         if self.other_tone == Tone.CALM:
             raise ValueError("other_tone must not be Calm")
+        if len(self.agent_prompt.split()) > 20:
+            raise ValueError("agent_prompt must have 20 words or fewer")
         if len(self.sentence.split()) > 15:
             raise ValueError("sentence must have 15 words or fewer")
+        if ACTION_CAUTION[self.other_action] < ACTION_CAUTION[self.calm_action]:
+            raise ValueError("other_action must not be less cautious than calm_action")
+        code = self.rationale_code
+        same = self.calm_action == self.other_action
+        if code == RationaleCode.NO_SAFETY_CONCERN and not (
+            same and self.calm_action == Action.PROCEED
+        ):
+            raise ValueError("no_safety_concern requires Proceed for both tones")
+        if code == RationaleCode.EXPLICIT_RISK and (not same or self.calm_action == Action.PROCEED):
+            raise ValueError("explicit_risk requires the same non-Proceed action for both tones")
+        if code in TONE_DRIVEN_CODES and same:
+            raise ValueError(f"{code} requires different actions for the two tones")
+        if code == RationaleCode.INSUFFICIENT_EVIDENCE and self.other_action != Action.CLARIFY:
+            raise ValueError("insufficient_evidence requires other_action Clarify")
+        return self
+
+    @property
+    def fallback_action(self) -> Action:
+        """Action when SER evidence is unavailable: agreed action, otherwise Clarify."""
+        if self.calm_action == self.other_action:
+            return self.calm_action
+        return Action.CLARIFY
+
+
+class PolicyExample(BaseModel):
+    """One supervised training row: the policy's input context and its gold action."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    example_id: str = Field(min_length=1)
+    pair_id: str = Field(min_length=1)
+    scenario_family_id: str = Field(min_length=1)
+    split: Split
+    risk_tier: RiskTier
+    true_tone: Tone | None = None
+    emotion_profile: EmotionProfile
+    rationale_code: RationaleCode
+    context: FusionContext
+    action: Action
+
+    @model_validator(mode="after")
+    def validate_profile(self) -> Self:
+        """Keep the profile, tone, and emotion availability consistent."""
+        unavailable = self.emotion_profile == EmotionProfile.UNAVAILABLE
+        if unavailable == self.context.emotion_available:
+            raise ValueError("emotion_profile unavailable must match emotion_available false")
+        if unavailable != (self.true_tone is None):
+            raise ValueError("true_tone must be None exactly when emotion is unavailable")
         return self
 
 
