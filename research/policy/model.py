@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+import peft.tuners.lora.torchao as _peft_torchao
 import torch
 from peft import LoraConfig, PeftModel, TaskType, get_peft_model
 from transformers import (
@@ -23,6 +24,11 @@ from research.policy.config import TrainConfig
 from research.policy.metrics import Prediction, decision_metrics
 from research.policy.prompt import ACTIONS, LABEL_IDS, format_context
 from shared.contracts import PolicyExample, Split
+
+# Some hosted images (e.g. Kaggle) ship an old torchao that makes peft raise an ImportError
+# while wrapping ordinary linear layers. We never use torchao quantization, so tell peft's
+# LoRA dispatcher that torchao is absent.
+_peft_torchao.is_torchao_available = lambda: False
 
 ADAPTER_DIR = "adapter"
 CONFIG_FILE = "train_config.json"
