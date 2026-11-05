@@ -10,7 +10,8 @@ lora_target_modules: all-linear
 learning_rate: 0.0002
 warmup_ratio: 0.06
 epochs: 3
-batch_size: 16
+batch_size: 8
+gradient_accumulation_steps: 2  # effective batch 16; fits a 15 GB T4
 eval_batch_size: 32
 fp16: true
 seed: 42

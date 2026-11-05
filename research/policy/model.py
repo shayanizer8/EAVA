@@ -51,13 +51,18 @@ def pick_device() -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def _base_model(base_model: str, tokenizer) -> torch.nn.Module:
+def frozen_dtype(config: TrainConfig) -> torch.dtype:
+    """Half precision for the frozen base weights on a GPU, full precision on CPU."""
+    return torch.float16 if config.fp16 and torch.cuda.is_available() else torch.float32
+
+
+def _base_model(base_model: str, tokenizer, dtype: torch.dtype) -> torch.nn.Module:
     model = AutoModelForSequenceClassification.from_pretrained(
         base_model,
         num_labels=len(ACTIONS),
         id2label={i: action.value for i, action in enumerate(ACTIONS)},
         label2id={action.value: i for i, action in enumerate(ACTIONS)},
-        dtype=torch.float32,
+        dtype=dtype,
     )
     model.config.pad_token_id = tokenizer.pad_token_id
     return model
@@ -80,7 +85,12 @@ def build_model(config: TrainConfig):
         lora_dropout=config.lora_dropout,
         target_modules=config.lora_target_modules,
     )
-    model = get_peft_model(_base_model(config.base_model, tokenizer), lora)
+    model = get_peft_model(_base_model(config.base_model, tokenizer, frozen_dtype(config)), lora)
+    # Frozen weights may be fp16 to save memory; the trained LoRA and score weights stay
+    # in fp32 so mixed-precision training is stable.
+    for parameter in model.parameters():
+        if parameter.requires_grad:
+            parameter.data = parameter.data.float()
     return model, tokenizer
 
 
@@ -90,7 +100,7 @@ def load_trained(run_dir: str | Path):
     config = TrainConfig(**json.loads((run_dir / CONFIG_FILE).read_text(encoding="utf-8")))
     tokenizer = _tokenizer(config.base_model)
     model = PeftModel.from_pretrained(
-        _base_model(config.base_model, tokenizer), run_dir / ADAPTER_DIR
+        _base_model(config.base_model, tokenizer, frozen_dtype(config)), run_dir / ADAPTER_DIR
     )
     return model, tokenizer, config
 
