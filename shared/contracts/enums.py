@@ -42,3 +42,21 @@ class RationaleCode(StrEnum):
     HIGH_DISTRESS = "high_distress"
     LITERAL_EMOTION_CONFLICT = "literal_emotion_conflict"
     INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+    EXPLICIT_RISK = "explicit_risk"
+
+
+class Split(StrEnum):
+    """Dataset partitions, assigned by scenario family."""
+
+    TRAIN = "train"
+    VALIDATION = "validation"
+    TEST = "test"
+
+
+class EmotionProfile(StrEnum):
+    """How a training example's synthetic SER evidence was generated."""
+
+    CLEAR = "clear"
+    MIXED = "mixed"
+    WRONG_TOP = "wrong_top"
+    UNAVAILABLE = "unavailable"

@@ -69,6 +69,23 @@ in Phase 6 runs outside the local machine in Colab, Kaggle, or the university cl
 - Work on feature branches.
 - Any change under `shared/contracts` needs a pull request reviewed by the other two members.
 
+## Policy training dataset
+
+Scenario pairs are authored as CSV files (one row per pair, columns in `SCENARIO_COLUMNS`)
+and kept under `research/scenarios/`. Check each file, then expand all of them into the
+training JSONL:
+
+```powershell
+python scripts/validate_scenarios.py research/scenarios/welfare_medium.csv
+python scripts/build_dataset.py research/scenarios --out data/policy_dataset.jsonl
+```
+
+Each pair becomes 17 examples by default: for both the calm and the other tone, 5 clear,
+2 mixed, and 1 low-confidence wrong-top synthetic SER readings, plus 1 example with SER
+unavailable. About 240 pairs give roughly 4,000 examples. Splits are 70/15/15 by scenario
+family within each domain and risk tier. The build writes `policy_dataset.manifest.json`
+with the seed, counts, and file hashes. `data/` is not committed.
+
 ## Day 1 scope
 
 Application and service folders are placeholders. Databases, FastAPI, Docker, React,

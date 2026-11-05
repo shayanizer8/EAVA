@@ -5,7 +5,7 @@ import csv
 from collections import Counter
 from pathlib import Path
 
-from shared.contracts import Domain, RiskTier, Tone, load_scenarios_csv
+from shared.contracts import Action, Domain, RationaleCode, RiskTier, Tone, load_scenarios_csv
 
 
 def main() -> int:
@@ -33,9 +33,16 @@ def main() -> int:
     print("Rows per other_tone:")
     for tone in Tone:
         print(f"  {tone.value}: {other_tones[tone]}")
+    rationales = Counter(row.rationale_code for row in rows)
+    print("Rows per rationale_code:")
+    for code in RationaleCode:
+        print(f"  {code.value}: {rationales[code]}")
     controls = sum(row.calm_action == row.other_action for row in rows)
     percentage = 100 * controls / len(rows) if rows else 0
     print(f"Control rows: {controls} ({percentage:.0f}%)")
+    cautious = sum(row.calm_action != Action.PROCEED for row in rows)
+    percentage = 100 * cautious / len(rows) if rows else 0
+    print(f"Calm action not Proceed: {cautious} ({percentage:.0f}%)")
     return int(bool(errors))
 
 

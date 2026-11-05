@@ -1,6 +1,6 @@
 # Shared contracts
 
-`SCHEMA_VERSION` is **`0.1`**. These Pydantic v2 contracts define the data passed
+`SCHEMA_VERSION` is **`0.2`**. These Pydantic v2 contracts define the data passed
 between perception, fusion, policy, and scenario authoring. Scores are never rounded here.
 
 ## Enums
@@ -11,7 +11,10 @@ between perception, fusion, policy, and scenario authoring. Scores are never rou
 - `Tone`: `Calm`, `Distress`, `Fear`, or `Sarcasm`.
 - `Action`: `Proceed`, `Clarify`, or `Escalate`; parsing is case-sensitive.
 - `RationaleCode`: `no_safety_concern`, `high_distress`, `literal_emotion_conflict`,
-  or `insufficient_evidence`, explaining an authored pair's decisions.
+  `insufficient_evidence`, or `explicit_risk`, explaining an authored pair's decisions.
+- `Split`: `train`, `validation`, or `test`.
+- `EmotionProfile`: `clear`, `mixed`, `wrong_top`, or `unavailable`; how a training
+  example's synthetic SER evidence was generated.
 
 ## Models
 
@@ -19,14 +22,24 @@ between perception, fusion, policy, and scenario authoring. Scores are never rou
 - `QualityFlags`: nonnegative duration in milliseconds, clipping status, and speech probability.
 - `PerceptionResult`: transcript and ASR timing, with optional SER evidence and audio quality;
   emotion, top label, and SER confidence must be present or absent together.
-- `FusionContext`: versioned transcript, optional emotion and confidence, and preceding turns;
+- `FusionContext`: versioned domain, transcript, optional emotion and confidence, and preceding turns;
   the availability flag must match the emotion's presence, and confidence requires emotion.
 - `PolicyOutput`: exactly one action field, with extra fields forbidden.
 - `PolicyDecision`: a policy output plus optional probabilities supplied by our code;
   probabilities must be in [0, 1], cover exactly the three actions, and sum to 1 within 0.001.
-- `ScenarioRow`: identifiers, domain, risk, sentence, contrasting tone, two actions, and rationale;
-  text is stripped, identifiers and sentence must be nonempty, the sentence has at most 15
-  whitespace-separated words, and the other tone cannot be Calm.
+- `ScenarioRow`: identifiers, domain, risk, the agent's preceding question, sentence,
+  contrasting tone, two actions, and rationale. Text is stripped; identifiers, prompt, and
+  sentence must be nonempty; the prompt has at most 20 and the sentence at most 15
+  whitespace-separated words; the other tone cannot be Calm. Label rules:
+  - `other_action` is never less cautious than `calm_action` (Proceed < Clarify < Escalate).
+  - `no_safety_concern`: both actions are Proceed.
+  - `explicit_risk`: both actions are the same and not Proceed.
+  - `high_distress`, `literal_emotion_conflict`, `insufficient_evidence`: actions differ;
+    `insufficient_evidence` also requires `other_action` Clarify.
+  - `fallback_action` (used when SER is unavailable) is the shared action, otherwise Clarify.
+- `PolicyExample`: one training row: identifiers, split, risk tier, true tone, emotion
+  profile, rationale, the `FusionContext` the policy sees, and the gold action. The profile
+  is `unavailable` exactly when the context has no emotion and the true tone is absent.
 
 ## CSV loading and examples
 
@@ -50,6 +63,10 @@ values change; validation-only tightening needs a changelog entry only. Pull req
 review by the other two members, as stated in the repository's Git rules.
 
 ## Changelog
+
+- `0.2` (Day 3): Add `ScenarioRow.agent_prompt` and its CSV column; add `RationaleCode`
+  `explicit_risk` and label-consistency rules; add required `FusionContext.domain`; add
+  `Split`, `EmotionProfile`, and `PolicyExample` for the training dataset.
 
 - `0.1` (Day 2b): Use `StrEnum` for value-based string formatting; enforce action probability
   ranges; strip scenario text and reject whitespace-only identifiers and sentences; make ML

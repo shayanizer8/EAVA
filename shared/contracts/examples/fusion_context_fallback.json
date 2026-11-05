@@ -1,5 +1,6 @@
 {
-  "schema_version": "0.1",
+  "schema_version": "0.2",
+  "domain": "WelfareCheck",
   "transcript": "I'm fine, I just don't want to talk about it.",
   "emotion_available": false,
   "preceding_turns": []
