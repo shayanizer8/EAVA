@@ -112,3 +112,14 @@ def test_mcnemar_counts_discordant_examples() -> None:
     assert result["second_only_correct"] == 1
     assert result["p_value"] < 0.05
     assert mcnemar(first, first)["p_value"] == 1.0
+
+
+@pytest.mark.parametrize("weights", [[1.0, 2.0], [1.0, 0.0, 2.0], [1.0, 1.0, -1.0]])
+def test_config_rejects_bad_class_weights(weights: list[float]) -> None:
+    with pytest.raises(ValueError, match="class_weights"):
+        TrainConfig(run_name="x", use_emotion=True, class_weights=weights)
+
+
+def test_configs_weight_escalate() -> None:
+    config = TrainConfig.from_yaml(ROOT / "configs" / "policy_emotion.yaml")
+    assert config.class_weights == [1.0, 1.0, 2.0]

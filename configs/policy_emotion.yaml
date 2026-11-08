@@ -9,9 +9,11 @@ lora_dropout: 0.05
 lora_target_modules: all-linear
 learning_rate: 0.0002
 warmup_ratio: 0.06
-epochs: 3
+epochs: 4
 batch_size: 8
 gradient_accumulation_steps: 2  # effective batch 16; fits a 15 GB T4
 eval_batch_size: 32
 fp16: true
 seed: 42
+# Missing an Escalate costs twice as much (run 2: fix Escalate recall).
+class_weights: [1.0, 1.0, 2.0]

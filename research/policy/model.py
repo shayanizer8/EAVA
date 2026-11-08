@@ -226,6 +226,11 @@ def train(
         optimizer, int(total_steps * config.warmup_ratio), total_steps
     )
     use_amp = config.fp16 and device.type == "cuda"
+    class_weights = (
+        torch.tensor(config.class_weights, dtype=torch.float32, device=device)
+        if config.class_weights
+        else None
+    )
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     generator = torch.Generator().manual_seed(config.seed)
 
@@ -242,7 +247,7 @@ def train(
             labels = train_labels[index].to(device)
             with torch.autocast(device.type, dtype=torch.float16, enabled=use_amp):
                 logits = model(**batch).logits
-            loss = torch.nn.functional.cross_entropy(logits.float(), labels)
+            loss = torch.nn.functional.cross_entropy(logits.float(), labels, weight=class_weights)
             scaler.scale(loss / config.gradient_accumulation_steps).backward()
             if step % config.gradient_accumulation_steps == 0 or start + config.batch_size >= len(
                 order

@@ -108,7 +108,10 @@ python scripts/evaluate_policy.py --split test
 Each run folder in `runs/` holds the adapter, the config, validation and test predictions,
 and `train_summary.json` with per-epoch scores and single-utterance latency.
 `evaluate_policy.py` prints accuracy, macro-F1, paired correctness, per-class recall, and
-McNemar's test. For a quick CPU check, add
+McNemar's test. `analyze_policy.py --split validation|test` adds confusion matrices,
+accuracy by emotion profile, tone, domain, risk tier and rationale, a pair-level McNemar
+test, a family-bootstrap 95% CI for the accuracy gain, and the hardest cases. Make tuning
+decisions from the validation analysis only; the test split is the final score. For a quick CPU check, add
 `--base-model trl-internal-testing/tiny-Qwen2ForCausalLM-2.5 --limit 64 --epochs 1`.
 
 ## Day 1 scope

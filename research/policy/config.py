@@ -28,6 +28,16 @@ class TrainConfig:
     max_grad_norm: float = 1.0
     fp16: bool = True
     seed: int = 42
+    # Loss weight per action in ACTIONS order (Proceed, Clarify, Escalate); None = equal.
+    class_weights: list[float] | None = None
+
+    def __post_init__(self) -> None:
+        if self.class_weights is not None and (
+            len(self.class_weights) != 3 or any(w <= 0 for w in self.class_weights)
+        ):
+            raise ValueError(
+                "class_weights needs three positive numbers: Proceed, Clarify, Escalate"
+            )
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> "TrainConfig":
