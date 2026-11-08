@@ -1,8 +1,8 @@
-"""Compare emotional TTS providers on one scenario pair before generating all clips.
+"""Audition Gemini voices and styles on one scenario pair before generating all clips.
 
-Renders the pair's calm and emotional versions with each provider and voice (same words),
-saves them to data/audio_tts/bakeoff/, and prints what the SER model hears in each.
-Providers whose key is missing in .env are skipped.
+Renders the pair's calm and emotional versions with each bake-off voice (same words), saves
+them to data/audio_gemini/bakeoff/, and prints what the SER model hears in each. Used to
+choose Gemini over ElevenLabs v3 and Fish Audio S2, whose fear clips sounded calm.
 """
 
 import argparse
@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 from dotenv import load_dotenv
 
-from research.audio.providers import FishAudioTTS, GeminiTTS
+from research.audio.providers import GeminiTTS
 from research.audio.tts import clips_from_dataset
 from services.perception.audio import load_audio, save_audio
 from services.perception.ser import HFEmotionRecognizer, LabelMap
@@ -23,12 +23,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pair_id", nargs="?", default="SH023")
     parser.add_argument("--data", type=Path, default=Path("data/policy_dataset.jsonl"))
-    parser.add_argument("--config", type=Path, default=Path("configs/tts_providers.yaml"))
+    parser.add_argument("--config", type=Path, default=Path("configs/tts_gemini.yaml"))
     parser.add_argument("--perception", type=Path, default=Path("configs/perception.yaml"))
-    parser.add_argument("--out", type=Path, default=Path("data/audio_tts/bakeoff"))
+    parser.add_argument("--out", type=Path, default=Path("data/audio_gemini/bakeoff"))
     args = parser.parse_args()
 
-    load_dotenv()
+    load_dotenv(".env")
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     clips = [c for c in clips_from_dataset(args.data, Split.TEST) if c.pair_id == args.pair_id]
     if len(clips) != 2:
@@ -36,25 +36,11 @@ def main() -> int:
         return 1
     print(f"Pair {args.pair_id}: '{clips[0].transcript}' ({clips[1].tone})")
 
-    jobs = []  # (label, synthesize function)
-    if os.environ.get("GEMINI_API_KEY"):
-        gemini = GeminiTTS(os.environ["GEMINI_API_KEY"], config["gemini"])
-        for voice in config["gemini"]["bakeoff_voices"]:
-            jobs.append(
-                (f"gemini-{voice}", lambda t, tone, v=voice, g=gemini: g.synthesize(t, tone, v))
-            )
-    else:
-        print("GEMINI_API_KEY missing: skipping Gemini")
-    if os.environ.get("FISH_AUDIO_API_KEY"):
-        fish = FishAudioTTS(os.environ["FISH_AUDIO_API_KEY"], config["fish"])
-        for voice in fish.voices(config["fish"]["bakeoff_voices"]):
-            safe = "".join(ch for ch in voice["title"] if ch.isalnum())[:20] or voice["id"][:8]
-            print(f"Fish voice: {voice['title']} ({voice['id']})")
-            jobs.append(
-                (f"fish-{safe}", lambda t, tone, v=voice["id"], f=fish: f.synthesize(t, tone, v))
-            )
-    else:
-        print("FISH_AUDIO_API_KEY missing: skipping Fish Audio")
+    gemini = GeminiTTS(os.environ.get("GEMINI_API_KEY", ""), config)
+    jobs = [
+        (f"gemini-{voice}", lambda t, tone, v=voice: gemini.synthesize(t, tone, v))
+        for voice in config["bakeoff_voices"]
+    ]
 
     files = []
     for label, synthesize in jobs:
@@ -68,10 +54,6 @@ def main() -> int:
                     continue
             files.append((label, clip.tone, path))
             print(f"  {label} {clip.tone}: {path.as_posix()}")
-    previous = Path("data/audio_tts")  # earlier ElevenLabs clips, if present
-    for clip in clips:
-        if (previous / f"{clip.clip_id}.wav").exists():
-            files.append(("elevenlabs-v3", clip.tone, previous / f"{clip.clip_id}.wav"))
 
     ser_cfg = yaml.safe_load(args.perception.read_text(encoding="utf-8"))["ser"]
     ser = HFEmotionRecognizer(

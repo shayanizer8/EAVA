@@ -121,7 +121,8 @@ twice by Gemini TTS (`gemini-3.8-flash-tts`): once calm, once in the pair's othe
 The sentence is sent verbatim and the emotion goes only in Gemini's unspoken
 `speech_metadata.style` field. Both clips of a pair share one voice (Achernar, Kore,
 Fenrir, or Puck, one per scenario family). Gemini won a listening bake-off against
-ElevenLabs v3 and Fish Audio S2 (`scripts/tts_bakeoff.py`), whose fear clips sounded calm.
+ElevenLabs v3 and Fish Audio S2, whose fear clips sounded calm; `scripts/tts_bakeoff.py`
+auditions Gemini voices and styles on one pair.
 
 Perception uses Faster-Whisper and the pretrained
 `ehcalabres/wav2vec2-lg-xlsr-en-speech-emotion-recognition` SER model. Its eight RAVDESS

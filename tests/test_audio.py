@@ -14,7 +14,6 @@ from research.audio.tts import (
     clips_from_dataset,
     decode_audio,
     read_manifest,
-    tts_text,
     write_manifest,
 )
 from research.audio.wer import word_error_rate
@@ -134,13 +133,6 @@ def test_voices_shared_within_family_and_manifest_round_trip(tmp_path: Path) -> 
     assert all(len(v) == 1 for v in family_voices.values())
     write_manifest(tmp_path / "m.csv", clips)
     assert read_manifest(tmp_path / "m.csv") == clips
-
-
-def test_tts_text_prepends_tag() -> None:
-    clip = Clip(
-        "P1-fear", "P1", "F1", "WelfareCheck", "Low", "Q?", "Hello there.", "Fear", "Clarify", "x"
-    )
-    assert tts_text(clip, {"Fear": "[scared]"}) == "[scared] Hello there."
 
 
 @pytest.mark.parametrize(
