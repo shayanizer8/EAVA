@@ -17,6 +17,7 @@ from research.audio.tts import (
     clips_from_dataset,
     file_sha256,
     read_manifest,
+    tone_request,
     tts_text,
     write_manifest,
 )
@@ -74,7 +75,8 @@ def main() -> int:
         assign_voices(unvoiced, voices)
 
     for number, clip in enumerate(todo, start=1):
-        audio = client.synthesize(tts_text(clip, config["tone_tags"]), clip.voice_id, config)
+        text, context, settings = tone_request(clip, config)
+        audio = client.synthesize(text, clip.voice_id, config, context, settings)
         save_audio(clip.path, audio)
         print(
             f"[{number}/{len(todo)}] {clip.clip_id} ({clip.voice_name}, {len(audio) / 16000:.1f}s)"

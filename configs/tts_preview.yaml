@@ -1,0 +1,22 @@
+# Delivery variants to audition before generating all clips. Each variant changes only
+# HOW the sentence is spoken (tags, stability, unspoken context), never the words.
+Fear:
+  creative:         {tags: "[scared][nervous]", stability: 0.0}
+  vivid_creative:   {tags: "[terrified][trembling voice]", stability: 0.0}
+  whisper_creative: {tags: "[whispers][scared]", stability: 0.0}
+  context_creative:
+    tags: "[terrified]"
+    stability: 0.0
+    context: "He was shaking with fear, his voice trembling, barely able to get the words out:"
+Distress:
+  vivid_creative:   {tags: "[crying][voice breaking]", stability: 0.0}
+  context_creative:
+    tags: "[crying]"
+    stability: 0.0
+    context: "She was in tears, her voice breaking with despair as she said:"
+Sarcasm:
+  creative:         {tags: "[sarcastic]", stability: 0.0}
+  context_creative:
+    tags: "[sarcastic][mocking]"
+    stability: 0.0
+    context: "Rolling her eyes, she said in a flat, mocking tone that meant the opposite:"

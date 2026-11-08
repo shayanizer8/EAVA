@@ -72,6 +72,20 @@ def tts_text(clip: Clip, tone_tags: dict[str, str]) -> str:
     return f"{tone_tags[clip.tone]} {clip.transcript}".strip()
 
 
+def tone_request(clip: Clip, config: dict) -> tuple[str, str | None, dict]:
+    """Text, unspoken context, and voice settings for a clip's tone.
+
+    configs may set tone_context (previous_text) and tone_stability per tone; both
+    change only how the sentence is delivered, never its words.
+    """
+    context = (config.get("tone_context") or {}).get(clip.tone)
+    settings = dict(config["voice_settings"])
+    stability = (config.get("tone_stability") or {}).get(clip.tone)
+    if stability is not None:
+        settings["stability"] = stability
+    return tts_text(clip, config["tone_tags"]), context, settings
+
+
 def assign_voices(clips: list[Clip], voices: list[dict[str, str]]) -> None:
     """Give every clip of a scenario family the same voice, spread families across voices."""
     for clip in clips:
@@ -114,13 +128,23 @@ class ElevenLabs:
             chosen.append({"voice_id": pick["voice_id"], "name": pick["name"]})
         return chosen
 
-    def synthesize(self, text: str, voice_id: str, config: dict) -> np.ndarray:
+    def synthesize(
+        self,
+        text: str,
+        voice_id: str,
+        config: dict,
+        previous_text: str | None = None,
+        voice_settings: dict | None = None,
+    ) -> np.ndarray:
+        """previous_text is unspoken context that steers delivery; the spoken words stay fixed."""
         url = f"{API}/v1/text-to-speech/{voice_id}?output_format={config['output_format']}"
         body = {
             "text": text,
             "model_id": config["model_id"],
-            "voice_settings": config["voice_settings"],
+            "voice_settings": voice_settings or config["voice_settings"],
         }
+        if previous_text:
+            body["previous_text"] = previous_text
         return decode_audio(self._request("POST", url, body), config["output_format"])
 
 
