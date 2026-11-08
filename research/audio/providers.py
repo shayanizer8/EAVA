@@ -24,7 +24,7 @@ def _post(url: str, headers: dict[str, str], body: dict, timeout: int = 180) -> 
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.read()
     except urllib.error.HTTPError as error:
-        detail = error.read().decode(errors="replace")[:600]
+        detail = error.read().decode(errors="replace")[:2000]
         raise RuntimeError(f"{url.split('/')[2]} {error.code}: {detail}") from error
 
 
@@ -36,7 +36,7 @@ def _get(url: str, headers: dict[str, str]) -> dict:
         with urllib.request.urlopen(request, timeout=60) as response:
             return json.loads(response.read())
     except urllib.error.HTTPError as error:
-        detail = error.read().decode(errors="replace")[:600]
+        detail = error.read().decode(errors="replace")[:2000]
         raise RuntimeError(f"{url.split('/')[2]} {error.code}: {detail}") from error
 
 

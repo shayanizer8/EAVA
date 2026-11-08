@@ -58,7 +58,7 @@ def run_policy(run_dir: Path, contexts: list[FusionContext]):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--manifest", type=Path, default=Path("data/audio_tts/manifest.csv"))
+    parser.add_argument("--manifest", type=Path, default=Path("data/audio_gemini/manifest.csv"))
     parser.add_argument("--perception", type=Path, default=Path("configs/perception.yaml"))
     parser.add_argument("--asr-model", help="override Whisper size, e.g. small.en on a CPU")
     parser.add_argument("--emotion", type=Path, default=Path("runs/policy_emotion"))

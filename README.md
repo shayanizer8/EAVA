@@ -116,25 +116,31 @@ decisions from the validation analysis only; the test split is the final score. 
 
 ## Real-audio evaluation
 
-The trained policies are tested on real audio: each test-split scenario pair is spoken
-twice by ElevenLabs `eleven_v3` (calm, then the pair's other tone), with one premade voice
-per scenario family. Perception uses Faster-Whisper and the pretrained
-`ehcalabres/wav2vec2-lg-xlsr-en-speech-emotion-recognition` SER model; its eight RAVDESS
+The trained policies are tested on real audio. Each test-split scenario pair is spoken
+twice by Gemini TTS (`gemini-3.8-flash-tts`): once calm, once in the pair's other tone.
+The sentence is sent verbatim and the emotion goes only in Gemini's unspoken
+`speech_metadata.style` field. Both clips of a pair share one voice (Achernar, Kore,
+Fenrir, or Puck, one per scenario family). Gemini won a listening bake-off against
+ElevenLabs v3 and Fish Audio S2 (`scripts/tts_bakeoff.py`), whose fear clips sounded calm.
+
+Perception uses Faster-Whisper and the pretrained
+`ehcalabres/wav2vec2-lg-xlsr-en-speech-emotion-recognition` SER model. Its eight RAVDESS
 labels are folded into the project's four tones by the versioned label map in
 `configs/perception.yaml`. ASR and SER run concurrently; if SER fails or times out, the
 turn falls back to transcript-only evidence.
 
 ```powershell
-python scripts/generate_tts_clips.py --dry-run          # clip list and character cost
-python scripts/generate_tts_clips.py --limit 2           # listen to two clips first
-python scripts/generate_tts_clips.py                     # the rest (never regenerates)
-python scripts/evaluate_audio.py --asr-model small.en    # CPU; omit on a GPU for large-v3
+python scripts/generate_tts_clips.py --dry-run   # 84 clips for the 42 test pairs
+python scripts/generate_tts_clips.py             # GEMINI_API_KEY in .env; never regenerates
+python scripts/check_clips.py                    # ASR word check + listening sheet qc.csv
+python scripts/evaluate_audio.py --asr-model small.en   # CPU; omit on a GPU for large-v3
 ```
 
-Audio and its manifest go to `data/audio_tts/` (not committed). `ELEVENLABS_API_KEY`
-must be set in `.env`. The evaluation writes `runs/audio_eval/summary.json` (decision
-metrics for both policies, an oracle-transcript ablation, ASR word error rate, SER tone
-accuracy and confusion, latency) and `clips.jsonl` with every clip's evidence and decisions.
+Clips are accepted only on the ASR word check and human listening, never on SER output,
+so clip selection cannot favour the emotion model. Audio goes to `data/audio_gemini/`
+(not committed). The evaluation writes `runs/audio_eval/summary.json` (both policies, an
+oracle-transcript ablation, ASR word error rate, SER tone accuracy and confusion,
+latency) and `clips.jsonl` with every clip's evidence and decisions.
 
 ## Day 1 scope
 

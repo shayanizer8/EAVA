@@ -5,6 +5,9 @@ gemini:
   # Bake-off voices (docs descriptors): Fenrir "Excitable", Enceladus "Breathy",
   # Kore "Firm", Achernar "Soft". Gender comes from the voices endpoint when available.
   bakeoff_voices: [Fenrir, Achernar]
+  # Clip voices (genders from the Gemini voices endpoint): Achernar F, Kore F, Fenrir M,
+  # Puck M. One voice per scenario family, so both clips of a pair share a voice.
+  voices: [Achernar, Kore, Fenrir, Puck]
   styles:  # speech_metadata.style: never spoken (Gemini treats text as a verbatim transcript)
     Calm: "calm, relaxed and steady, an ordinary everyday conversation"
     Fear: "terrified and anxious, voice trembling and breathless, speaking fast and shakily"
