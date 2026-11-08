@@ -1,0 +1,28 @@
+# Perception settings for the live agent and the real-audio evaluation.
+asr:
+  # large-v3 on a GPU (Kaggle). For CPU development pass --asr-model small.en or tiny.en.
+  model: large-v3
+  device: auto
+  compute_type: auto
+  beam_size: 5
+
+ser:
+  enabled: true
+  # wav2vec 2.0 (XLSR) fine-tuned on RAVDESS; Apache-2.0; reused as-is, never trained here.
+  # Chosen over superb/wav2vec2-*-superb-er because those only output neu/hap/ang/sad (no fear).
+  model: ehcalabres/wav2vec2-lg-xlsr-en-speech-emotion-recognition
+  device: auto
+  timeout_s: 10
+  label_map_version: ravdess-to-eava-v1
+  # Native label -> project tone. Grouped by valence/arousal similarity:
+  # low-arousal non-negative -> Calm; negative sadness/anger -> Distress;
+  # high-arousal threat responses -> Fear; disgust (closest to contempt) -> Sarcasm proxy.
+  label_map:
+    calm: Calm
+    neutral: Calm
+    happy: Calm
+    sad: Distress
+    angry: Distress
+    fearful: Fear
+    surprised: Fear
+    disgust: Sarcasm

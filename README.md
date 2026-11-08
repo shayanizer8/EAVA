@@ -114,6 +114,28 @@ test, a family-bootstrap 95% CI for the accuracy gain, and the hardest cases. Ma
 decisions from the validation analysis only; the test split is the final score. For a quick CPU check, add
 `--base-model trl-internal-testing/tiny-Qwen2ForCausalLM-2.5 --limit 64 --epochs 1`.
 
+## Real-audio evaluation
+
+The trained policies are tested on real audio: each test-split scenario pair is spoken
+twice by ElevenLabs `eleven_v3` (calm, then the pair's other tone), with one premade voice
+per scenario family. Perception uses Faster-Whisper and the pretrained
+`ehcalabres/wav2vec2-lg-xlsr-en-speech-emotion-recognition` SER model; its eight RAVDESS
+labels are folded into the project's four tones by the versioned label map in
+`configs/perception.yaml`. ASR and SER run concurrently; if SER fails or times out, the
+turn falls back to transcript-only evidence.
+
+```powershell
+python scripts/generate_tts_clips.py --dry-run          # clip list and character cost
+python scripts/generate_tts_clips.py --limit 2           # listen to two clips first
+python scripts/generate_tts_clips.py                     # the rest (never regenerates)
+python scripts/evaluate_audio.py --asr-model small.en    # CPU; omit on a GPU for large-v3
+```
+
+Audio and its manifest go to `data/audio_tts/` (not committed). `ELEVENLABS_API_KEY`
+must be set in `.env`. The evaluation writes `runs/audio_eval/summary.json` (decision
+metrics for both policies, an oracle-transcript ablation, ASR word error rate, SER tone
+accuracy and confusion, latency) and `clips.jsonl` with every clip's evidence and decisions.
+
 ## Day 1 scope
 
 Application and service folders are placeholders. Databases, FastAPI, Docker, React,
