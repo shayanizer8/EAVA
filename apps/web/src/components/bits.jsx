@@ -31,6 +31,38 @@ export function EmotionBars({ emotion, columns = 4 }) {
   );
 }
 
+const TONE_WORD = { distress: "Distressed", fear: "Fearful", calm: "Calm", sarcasm: "Sarcastic" };
+
+// What the emotion model heard: the top tone in words, then all four scores as slim bars.
+export function VoiceReading({ emotion }) {
+  if (!emotion) {
+    return <div className="reading"><span className="reading-top muted">Emotion unavailable</span></div>;
+  }
+  const sorted = TONES.map((t) => [t, emotion[t] ?? 0]).sort((a, b) => b[1] - a[1]);
+  const [top, topValue] = sorted[0];
+  const alarm = top === "fear" || top === "distress";
+  return (
+    <div className="reading">
+      <div className="reading-top">
+        <span className="muted">Sounds</span>
+        <strong className={alarm ? "hot-text" : ""}>{TONE_WORD[top]}</strong>
+        <span className="mono muted">{pct(topValue)}</span>
+      </div>
+      <div className="reading-bars">
+        {sorted.map(([tone, value]) => (
+          <div key={tone} className="reading-row" title={`${capitalize(tone)} ${pct(value)}`}>
+            <span>{capitalize(tone)}</span>
+            <div className={`bar ${(tone === "fear" || tone === "distress") && value >= 0.4 ? "hot" : ""}`}>
+              <span style={{ width: pct(value) }} />
+            </div>
+            <span className="mono">{pct(value)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function TopBar() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);

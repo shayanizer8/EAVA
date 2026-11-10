@@ -58,7 +58,38 @@ export const QuoteIcon = ({ size = 18 }) => (
   </svg>
 );
 
-export const SpinnerIcon = ({ size = 16 }) => (
+export const CheckIcon = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...base} strokeWidth={2.6} aria-hidden="true">
+    <path d="M5 12.5l4.5 4.5L19 7" />
+  </svg>
+);
+
+export const CrossIcon = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...base} strokeWidth={2.6} aria-hidden="true">
+    <path d="M6 6l12 12M18 6L6 18" />
+  </svg>
+);
+
+export const ChevronIcon = ({ size = 18, dir = "right" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...base} aria-hidden="true"
+    style={{ transform: dir === "left" ? "rotate(180deg)" : dir === "down" ? "rotate(90deg)" : undefined }}>
+    <path d="M9 6l6 6-6 6" />
+  </svg>
+);
+
+export const BoltIcon = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...base} aria-hidden="true">
+    <path d="M13 2L4 14h7l-1 8 9-12h-7z" />
+  </svg>
+);
+
+export const TrashIcon = ({ size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" {...base} aria-hidden="true">
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+  </svg>
+);
+
+export const SpinnerIcon =({ size = 16 }) => (
   <svg className="spin" width={size} height={size} viewBox="0 0 24 24" {...base} aria-hidden="true">
     <path d="M21 12a9 9 0 1 1-9-9" />
   </svg>

@@ -1,21 +1,29 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api.js";
-import { ActionPill, ClipPlayer, EmotionBars, TopBar } from "../components/bits.jsx";
-import { DownloadIcon, QuoteIcon, SpinnerIcon } from "../components/Icons.jsx";
+import { ActionPill, ClipPlayer, TopBar, VoiceReading } from "../components/bits.jsx";
+import {
+  BoltIcon, CheckIcon, ChevronIcon, CrossIcon, DownloadIcon, SpinnerIcon,
+} from "../components/Icons.jsx";
 import { DOMAIN_LABEL, ms, pct } from "../lib/format.js";
 
-const AGENTS = [
-  ["baseline", "Transcript-only baseline"],
-  ["emotion", "Emotion-aware agent"],
-];
+const TONE_ADJ = { Calm: "Calm", Fear: "Fearful", Distress: "Distressed", Sarcasm: "Sarcastic" };
+
+function isShowcase(pair) {
+  // Emotion-aware agent right on both clips, baseline wrong on at least one.
+  const ok = (agent) => pair.clips.every((c) => c.stored?.decisions?.[agent]?.action === c.gold);
+  return ok("emotion") && !ok("baseline");
+}
+
+function short(text, n = 58) {
+  return text.length > n ? `${text.slice(0, n - 1)}…` : text;
+}
 
 export default function Demo() {
   const [scenarios, setScenarios] = useState(null);
   const [results, setResults] = useState(null);
+  const [domain, setDomain] = useState("SuspiciousTransaction");
   const [pairId, setPairId] = useState("");
-  const [mode, setMode] = useState("stored"); // stored | live
-  const [live, setLive] = useState({}); // clip_id -> result | "running" | {error}
-  const [table, setTable] = useState("real_audio");
+  const [live, setLive] = useState({}); // clip_id -> result | "running" | { error }
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -23,19 +31,38 @@ export default function Demo() {
       .then(([list, res]) => {
         setScenarios(list);
         setResults(res);
-        const first = list.find((p) => p.other_tone === "Fear") || list[0];
-        if (first) setPairId(first.pair_id);
-        if (!res.real_audio && res.text_test) setTable("text_test");
+        const first = list.find(isShowcase) || list[0];
+        if (first) { setDomain(first.domain); setPairId(first.pair_id); }
       })
       .catch((err) => setError(err.message));
   }, []);
 
-  const pair = useMemo(() => scenarios?.find((p) => p.pair_id === pairId), [scenarios, pairId]);
+  const inDomain = useMemo(
+    () => (scenarios || []).filter((p) => p.domain === domain),
+    [scenarios, domain],
+  );
+  const index = inDomain.findIndex((p) => p.pair_id === pairId);
+  const pair = inDomain[index];
+
+  const choose = (id) => setPairId(id);
+  const step = (delta) => {
+    if (!inDomain.length) return;
+    const next = inDomain[(index + delta + inDomain.length) % inDomain.length];
+    choose(next.pair_id);
+  };
+  const switchDomain = (value) => {
+    setDomain(value);
+    const list = scenarios.filter((p) => p.domain === value);
+    setPairId((list.find(isShowcase) || list[0])?.pair_id || "");
+  };
+
+  const running = pair?.clips.some((c) => live[c.clip_id] === "running");
+  const hasLive = pair?.clips.every((c) => live[c.clip_id] && live[c.clip_id] !== "running");
 
   const runLive = async () => {
-    setMode("live");
+    const pending = Object.fromEntries(pair.clips.map((c) => [c.clip_id, "running"]));
+    setLive((prev) => ({ ...prev, ...pending }));
     for (const clip of pair.clips) {
-      setLive((prev) => ({ ...prev, [clip.clip_id]: "running" }));
       try {
         const result = await api(`/demo/run/${clip.clip_id}`, { method: "POST" });
         setLive((prev) => ({ ...prev, [clip.clip_id]: result }));
@@ -45,223 +72,315 @@ export default function Demo() {
     }
   };
 
-  const view = (clip) => (mode === "live" ? live[clip.clip_id] : clip.stored);
-
   return (
     <>
       <TopBar />
       <div className="page">
-        <div className="demo-head">
-          <h1 className="page-title">Demo and Results</h1>
-          {scenarios && (
-            <label className="scenario-select">
-              <span className="label">Select scenario</span>
-              <select className="select" value={pairId} onChange={(e) => { setPairId(e.target.value); setMode("stored"); }}>
-                {Object.entries(DOMAIN_LABEL).map(([domain, label]) => (
-                  <optgroup key={domain} label={label}>
-                    {scenarios.filter((p) => p.domain === domain).map((p) => (
-                      <option key={p.pair_id} value={p.pair_id}>
-                        {p.pair_id} · Calm vs {p.other_tone} · {p.risk_tier} risk
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-        <hr className="divider" />
+        <header className="page-intro">
+          <div>
+            <h1 className="page-title">Demo and Results</h1>
+            <p className="lede">
+              The same sentence, spoken in two voices. The baseline reads only the words; the
+              emotion-aware agent also hears how they were said.
+            </p>
+          </div>
+        </header>
+
         {error && <p className="error-line">{error}</p>}
         {!scenarios && !error && <p className="muted">Loading scenarios…</p>}
-        {scenarios && scenarios.length === 0 && <p className="muted">No stored scenarios available.</p>}
+
+        {scenarios && (
+          <>
+            <div className="picker card">
+              <div className="segmented small" role="tablist" aria-label="Scenario domain">
+                {Object.entries(DOMAIN_LABEL).map(([value, label]) => (
+                  <button key={value} role="tab" aria-selected={domain === value}
+                    className={domain === value ? "on" : ""} onClick={() => switchDomain(value)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <select className="select picker-select" value={pairId} aria-label="Scenario"
+                onChange={(e) => choose(e.target.value)}>
+                {inDomain.map((p) => (
+                  <option key={p.pair_id} value={p.pair_id}>
+                    {isShowcase(p) ? "★ " : ""}{p.pair_id} · Calm vs {p.other_tone} · “{short(p.transcript)}”
+                  </option>
+                ))}
+              </select>
+              <div className="stepper-nav">
+                <button className="nav-btn" onClick={() => step(-1)} aria-label="Previous scenario"><ChevronIcon dir="left" /></button>
+                <span className="mono muted">{index + 1} / {inDomain.length}</span>
+                <button className="nav-btn" onClick={() => step(1)} aria-label="Next scenario"><ChevronIcon /></button>
+              </div>
+            </div>
+            <p className="hint">★ marks scenarios where the voice changes the right answer and only the emotion-aware agent follows it.</p>
+          </>
+        )}
 
         {pair && (
           <>
-            <div className="section-head">
-              <span className="eyebrow"><span className="muted">01</span>&nbsp; Input source &amp; ground truth</span>
-              <span className="muted small">{DOMAIN_LABEL[pair.domain]} · voice {pair.voice}</span>
-            </div>
-            <div className="card card-pad quote-card">
-              <div className="label">Agent asked</div>
-              <p className="agent-q">{pair.agent_prompt}</p>
-              <div className="quote-row">
-                <QuoteIcon />
-                <div>
-                  <div className="label">Utterance transcript</div>
+            <section className="scenario card card-pad" key={pair.pair_id}>
+              <div className="dialogue">
+                <div className="line agent-line">
+                  <span className="speaker">Agent asks</span>
+                  <p>{pair.agent_prompt}</p>
+                </div>
+                <div className="line caller-line">
+                  <span className="speaker">Caller answers</span>
                   <p className="quote">“{pair.transcript}”</p>
                 </div>
               </div>
-            </div>
-            <div className="two-col">
-              {pair.clips.map((clip) => (
-                <div className="card clip-card" key={clip.clip_id}>
-                  <div className="clip-card-head">
-                    <span>{clip.tone === "Calm" ? "Calm" : clip.tone} delivery</span>
-                    <span className="muted small">Expected <ActionPill action={clip.gold} /></span>
-                  </div>
-                  <ClipPlayer clipId={clip.clip_id} />
-                </div>
-              ))}
-            </div>
+              <div className="scenario-tags">
+                <span className="chip">{DOMAIN_LABEL[pair.domain]}</span>
+                <span className="chip">{pair.risk_tier} risk</span>
+                <span className="chip">Voice: {pair.voice}</span>
+              </div>
+            </section>
 
             <div className="section-head">
-              <span className="eyebrow"><span className="muted">02</span>&nbsp; Side-by-side decisions</span>
-              <div className="mode-switch">
-                <div className="segmented small">
-                  <button className={mode === "stored" ? "on" : ""} onClick={() => setMode("stored")}>Recorded run (GPU)</button>
-                  <button className={mode === "live" ? "on" : ""} onClick={() => setMode("live")}>Live run</button>
-                </div>
-                <button className="btn-ghost" onClick={runLive}
-                  disabled={pair.clips.some((c) => live[c.clip_id] === "running")}>
-                  {pair.clips.some((c) => live[c.clip_id] === "running") ? <SpinnerIcon /> : null}
-                  Run both clips now
+              <h2 className="section-title">How each agent decided</h2>
+              <div className="head-actions">
+                <span className={`source ${hasLive ? "live" : ""}`}>
+                  <span className="source-dot" />
+                  {hasLive ? "Live run on this machine" : "Recorded GPU evaluation run"}
+                </span>
+                <button className="btn-dark" onClick={runLive} disabled={running}>
+                  {running ? <SpinnerIcon /> : <BoltIcon />}
+                  {running ? "Running pipeline…" : hasLive ? "Run again" : "Run live now"}
                 </button>
               </div>
             </div>
-            <p className="muted small mode-note">
-              {mode === "stored"
-                ? "Outputs recorded by the full pipeline in the official evaluation run (Whisper large-v3 + SER + policies on a Kaggle T4 GPU)."
-                : "Each clip is sent through ASR, SER and both policies now, on this server. Both agents receive identical input."}
-            </p>
-            <div className="two-col">
-              {AGENTS.map(([agent, title]) => (
-                <div className="card agent-col" key={agent}>
-                  <h2 className="agent-title">{title}</h2>
-                  {pair.clips.map((clip) => (
-                    <DecisionCard key={clip.clip_id} agent={agent} clip={clip} data={view(clip)}
-                      other={view(clip)?.decisions?.[agent === "emotion" ? "baseline" : "emotion"]?.action} />
-                  ))}
-                </div>
+
+            <div className="compare card">
+              <div className="compare-row compare-head">
+                <span>Voice clip</span>
+                <span>Expected</span>
+                <span>Transcript-only baseline</span>
+                <span>Emotion-aware agent</span>
+              </div>
+              {pair.clips.map((clip) => (
+                <ClipRow key={clip.clip_id} clip={clip} data={live[clip.clip_id] ?? clip.stored} />
               ))}
+              <Takeaway pair={pair} live={live} />
             </div>
           </>
         )}
 
-        {results && Object.keys(results).length > 0 && (
-          <ResultsTable results={results} table={table} setTable={setTable} />
-        )}
+        {results && Object.keys(results).length > 0 && <Results results={results} />}
       </div>
     </>
   );
 }
 
-function DecisionCard({ agent, clip, data, other }) {
-  const label = `Clip: ${clip.tone === "Calm" ? "calm" : clip.tone.toLowerCase()} delivery`;
-  if (data === "running") {
-    return <div className="decision-card"><div className="label">{label}</div><p className="muted"><SpinnerIcon /> Running pipeline…</p></div>;
-  }
-  if (!data) {
-    return <div className="decision-card"><div className="label">{label}</div><p className="muted small">Not run yet. Use “Run both clips now”.</p></div>;
-  }
-  if (data.error) {
-    return <div className="decision-card"><div className="label">{label}</div><p className="error-line">Demo run failed. {data.error}</p></div>;
-  }
-  const decision = data.decisions?.[agent];
-  if (!decision) return null;
-  const confidence = decision.probs ? decision.probs[decision.action] : null;
-  const correct = decision.action === clip.gold;
-  const diverges = agent === "emotion" && other && other !== decision.action;
+function ClipRow({ clip, data }) {
+  const tone = TONE_ADJ[clip.tone] || clip.tone;
+  const busy = data === "running";
+  const failed = data && data.error;
+  const ready = data && !busy && !failed;
+  const baseline = ready ? data.decisions.baseline : null;
+  const emotion = ready ? data.decisions.emotion : null;
+  const differs = baseline && emotion && baseline.action !== emotion.action;
   return (
-    <div className={`decision-card ${diverges ? "diverges" : ""}`}>
-      <div className="decision-head">
-        <span className="label">{label}</span>
-        <ActionPill action={decision.action} />
+    <div className="compare-row">
+      <div className="cell voice-cell">
+        <div className="cell-title">{tone} voice</div>
+        <ClipPlayer clipId={clip.clip_id} />
+        {busy && <p className="muted small"><SpinnerIcon /> Listening to the clip…</p>}
+        {failed && <p className="error-line small">Demo run failed. {data.error}</p>}
+        {ready && (
+          <>
+            <VoiceReading emotion={data.emotion} />
+            <p className="heard"><span className="muted">Whisper heard</span> “{data.transcript}”</p>
+            {data.latency_ms?.decision_total != null && (
+              <div className="chips">
+                <span className="chip">ASR {ms(data.latency_ms.asr)}</span>
+                <span className="chip">SER {ms(data.latency_ms.ser)}</span>
+                <span className="chip">policy {ms(data.latency_ms.policy?.emotion)}</span>
+                <span className="chip strong">turn {ms(data.latency_ms.decision_total)}</span>
+              </div>
+            )}
+          </>
+        )}
       </div>
-      {confidence != null && (
-        <>
-          <div className="conf-row">
-            <span>Confidence</span>
-            <span className="mono">{pct(confidence)}</span>
-          </div>
-          <div className="bar"><span style={{ width: pct(confidence) }} /></div>
-        </>
-      )}
-      <div className={`verdict ${correct ? "ok" : "bad"}`}>
-        {correct ? "✓ Matches" : "✗ Differs from"} the expected action ({clip.gold})
+      <div className="cell expected-cell">
+        <span className="cell-label">Expected</span>
+        <ActionPill action={clip.gold} />
       </div>
-      <hr className="divider" />
-      <div className="kv"><span className="label">Heard</span><span>“{data.transcript}”</span></div>
-      {decision.reply && (
-        <div className="kv"><span className="label">Spoken reply</span><span>“{decision.reply}”</span></div>
-      )}
-      {agent === "emotion" && (
-        <div className="inset profile">
-          <div className="label">Acoustic profile distribution</div>
-          <EmotionBars emotion={data.emotion} columns={2} />
-        </div>
-      )}
-      {data.latency_ms && agent === "emotion" && (
-        <div className="chips">
-          <span className="chip">ASR: {ms(data.latency_ms.asr)}</span>
-          <span className="chip">SER: {ms(data.latency_ms.ser)}</span>
-          {data.latency_ms.fusion != null && <span className="chip">fusion: {ms(data.latency_ms.fusion)}</span>}
-          {data.latency_ms.policy && <span className="chip">policy: {ms(data.latency_ms.policy.emotion)}</span>}
-          {data.latency_ms.decision_total != null && <span className="chip">turn: {ms(data.latency_ms.decision_total)}</span>}
-        </div>
-      )}
+      <Decision label="Baseline" decision={baseline} gold={clip.gold} busy={busy} />
+      <Decision label="Emotion-aware" decision={emotion} gold={clip.gold} busy={busy} highlight={differs} />
     </div>
   );
 }
 
-function ResultsTable({ results, table, setTable }) {
+function Decision({ label, decision, gold, busy, highlight }) {
+  if (busy) return <div className="cell decision-cell"><span className="cell-label">{label}</span><span className="skeleton" /></div>;
+  if (!decision) return <div className="cell decision-cell"><span className="cell-label">{label}</span><span className="muted">—</span></div>;
+  const correct = decision.action === gold;
+  const confidence = decision.probs ? decision.probs[decision.action] : null;
+  return (
+    <div className={`cell decision-cell ${highlight ? "changed" : ""}`}>
+      <span className="cell-label">{label}</span>
+      <div className="decision-main">
+        <ActionPill action={decision.action} />
+        <span className={`mark ${correct ? "ok" : "bad"}`} title={correct ? "Matches the expected action" : "Differs from the expected action"}>
+          {correct ? <CheckIcon /> : <CrossIcon />}
+          {correct ? "Correct" : "Wrong"}
+        </span>
+      </div>
+      {confidence != null && (
+        <div className="confidence">
+          <div className="bar"><span style={{ width: pct(confidence) }} /></div>
+          <span className="mono muted small">{pct(confidence)} sure</span>
+        </div>
+      )}
+      {decision.reply && <p className="reply">“{decision.reply}”</p>}
+    </div>
+  );
+}
+
+function Takeaway({ pair, live }) {
+  const views = pair.clips.map((c) => {
+    const d = live[c.clip_id];
+    return d && d !== "running" && !d.error ? d : c.stored;
+  });
+  if (views.some((v) => !v)) return null;
+  const score = (agent) => pair.clips.filter((c, i) => views[i].decisions[agent].action === c.gold).length;
+  const e = score("emotion"), b = score("baseline");
+  const baselineSame = views[0].decisions.baseline.action === views[1].decisions.baseline.action;
+  const emotionChanged = views[0].decisions.emotion.action !== views[1].decisions.emotion.action;
+  let message;
+  if (e > b && baselineSame && emotionChanged) {
+    message = "The words are identical, so the baseline gives both voices the same answer. The emotion-aware agent hears the difference and changes its decision.";
+  } else if (e > b) {
+    message = "The emotion-aware agent uses the tone of voice to get more of these right.";
+  } else if (e === b) {
+    message = "Both agents score the same here; in this pair the words alone carry enough information.";
+  } else {
+    message = "Here the baseline does better: the emotion reading pushed the agent the wrong way. Not every case is a win.";
+  }
+  return (
+    <div className="takeaway">
+      <div className="score">
+        <span><strong>{e}/2</strong> emotion-aware</span>
+        <span className="muted">vs</span>
+        <span><strong>{b}/2</strong> baseline</span>
+      </div>
+      <p>{message}</p>
+    </div>
+  );
+}
+
+function Results({ results }) {
+  const keys = Object.keys(results);
+  const [table, setTable] = useState(keys.includes("real_audio") ? "real_audio" : keys[0]);
   const current = results[table];
+  const row = (key) => current.rows.find((r) => r.key === key);
+  const accuracy = row("accuracy"), paired = row("paired");
+  const p = current.mcnemar.p_value;
+
   const download = async (format) => {
     const response = await api(`/results/export?format=${format}`, { raw: true });
     const blob = format === "json"
       ? new Blob([JSON.stringify(await response.json(), null, 2)], { type: "application/json" })
       : await response.blob();
     const url = URL.createObjectURL(blob);
-    const link = Object.assign(document.createElement("a"), { href: url, download: `eava_results.${format}` });
-    link.click();
+    Object.assign(document.createElement("a"), { href: url, download: `eava_results.${format}` }).click();
     URL.revokeObjectURL(url);
   };
+
   return (
-    <>
+    <section className="results-section">
       <div className="section-head">
-        <span className="eyebrow"><span className="muted">03</span>&nbsp; Empirical performance &amp; delta</span>
-        <div className="mode-switch">
-          <div className="segmented small">
-            {Object.entries(results).map(([key, t]) => (
-              <button key={key} className={table === key ? "on" : ""} onClick={() => setTable(key)}>{t.title}</button>
+        <div>
+          <h2 className="section-title">Overall results</h2>
+          <p className="muted small section-sub">Scores over every test clip, not just the scenario above.</p>
+        </div>
+        <div className="head-actions">
+          <div className="segmented small" role="tablist" aria-label="Test set">
+            {keys.map((key) => (
+              <button key={key} role="tab" aria-selected={table === key}
+                className={table === key ? "on" : ""} onClick={() => setTable(key)}>
+                {key === "real_audio" ? "Real voice clips" : "Text test set"}
+              </button>
             ))}
           </div>
           <button className="btn-ghost" onClick={() => download("csv")}><DownloadIcon /> CSV</button>
           <button className="btn-ghost" onClick={() => download("json")}><DownloadIcon /> JSON</button>
         </div>
       </div>
-      <p className="muted small mode-note">{current.note}</p>
+      <p className="muted small section-note">
+        {table === "real_audio"
+          ? "84 voice clips (42 scenarios, each in a calm and an emotional voice), run through the full pipeline on a GPU."
+          : "714 written test cases with simulated emotion scores and no audio, from the training stage."}
+      </p>
+
+      <div className="stats">
+        <Stat label="Correct decisions" baseline={accuracy.baseline} emotion={accuracy.emotion}
+          caption="Share of clips where the agent chose the expected action." />
+        <Stat label="Both voices right" baseline={paired.baseline} emotion={paired.emotion}
+          caption="Pairs where the calm and the emotional clip were both handled correctly." />
+        <div className="stat card">
+          <span className="cell-label">Is the gain real?</span>
+          <div className="stat-big">{p < 0.05 ? "Yes" : "Not yet"}</div>
+          <p className="muted small">
+            McNemar test p = <span className="mono">{p.toPrecision(2)}</span>
+            {p < 0.05 ? " (below 0.05)" : ""}. The emotion-aware agent was right on{" "}
+            {current.mcnemar.first_only_correct} clips the baseline missed; the reverse happened{" "}
+            {current.mcnemar.second_only_correct} times.
+          </p>
+        </div>
+      </div>
+
       <div className="card results">
         <table>
           <thead>
-            <tr><th>Evaluation metric</th><th>Transcript-only baseline</th><th>Emotion-aware agent</th><th>Delta</th></tr>
+            <tr><th>Metric</th><th>Baseline</th><th>Emotion-aware</th><th>Change</th></tr>
           </thead>
           <tbody>
-            {current.rows.map((row) => {
-              const isPct = row.key !== "macro_f1";
+            {current.rows.map((r) => {
+              const isPct = r.key !== "macro_f1";
               const fmt = (v) => (isPct ? pct(v, 1) : v.toFixed(3));
-              const delta = row.emotion - row.baseline;
+              const delta = r.emotion - r.baseline;
               return (
-                <tr key={row.key}>
-                  <td><div>{row.label}</div><div className="muted small">{row.description}</div></td>
-                  <td className="mono">{fmt(row.baseline)}</td>
-                  <td className="mono strong">{fmt(row.emotion)}</td>
+                <tr key={r.key}>
+                  <td><div>{r.label}</div><div className="muted small">{r.description}</div></td>
+                  <td className="mono">{fmt(r.baseline)}</td>
+                  <td className="mono strong">{fmt(r.emotion)}</td>
                   <td className={`mono ${delta >= 0 ? "pos" : "neg"}`}>
-                    {delta >= 0 ? "+" : ""}{isPct ? `${(delta * 100).toFixed(1)} pts` : delta.toFixed(3)}
+                    {delta >= 0 ? "+" : "−"}{isPct ? `${Math.abs(delta * 100).toFixed(1)} pts` : Math.abs(delta).toFixed(3)}
                   </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
-        <div className="results-foot">
-          <span>• McNemar p-value: <span className="mono">{current.mcnemar.p_value.toPrecision(3)}</span>
-            <span className="muted"> ({current.mcnemar.first_only_correct} clips only the emotion-aware agent got right, {current.mcnemar.second_only_correct} only the baseline)</span>
-          </span>
-          {current.latency && (
-            <span className="muted">Live-turn latency p50 {ms(current.latency.end_to_end.p50)} · p95 {ms(current.latency.end_to_end.p95)}</span>
-          )}
-        </div>
+        {current.latency && (
+          <div className="results-foot muted">
+            Decision time per live turn on a GPU: {ms(current.latency.end_to_end.p50)} typical,{" "}
+            {ms(current.latency.end_to_end.p95)} at the 95th percentile.
+          </div>
+        )}
       </div>
-    </>
+    </section>
+  );
+}
+
+function Stat({ label, baseline, emotion, caption }) {
+  const delta = (emotion - baseline) * 100;
+  return (
+    <div className="stat card">
+      <span className="cell-label">{label}</span>
+      <div className="stat-compare">
+        <div><span className="stat-num muted">{pct(baseline, 1)}</span><span className="stat-who">Baseline</span></div>
+        <ChevronIcon />
+        <div><span className="stat-num">{pct(emotion, 1)}</span><span className="stat-who">Emotion-aware</span></div>
+      </div>
+      <div className="stat-bars">
+        <div className="bar muted-bar"><span style={{ width: pct(baseline) }} /></div>
+        <div className="bar"><span style={{ width: pct(emotion) }} /></div>
+      </div>
+      <p className="muted small"><strong className="pos-text">+{delta.toFixed(1)} pts.</strong> {caption}</p>
+    </div>
   );
 }
