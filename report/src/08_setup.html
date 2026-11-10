@@ -1,0 +1,62 @@
+<!-- chapter: Experimental Setup -->
+<p>This chapter describes the data, configurations, hardware, and procedures used in the FYP-1 experiments, so that the results in {{chap:09_results}} can be interpreted and reproduced. Three experiments were run: the comparison of the two policies on the held-out structured test split (in two training runs), the evaluation of the complete pipeline on paired audio clips, and the selection of the TTS engine for the test clips.</p>
+
+<h2>Datasets</h2>
+<h3>Paired Scenario Dataset</h3>
+<p>The final dataset contains 280 validated scenario pairs in 81 families, evenly split between the two domains (140 pairs each) and covering the three risk tiers (80 low, 98 medium, and 102 high). The emotional versions are fearful (114 pairs), distressed (111), or sarcastic (55). The rationale codes are explicit_risk (69 pairs), high_distress (62), insufficient_evidence (58), literal_emotion_conflict (57), and no_safety_concern (34). The calm versions are mostly Proceed (160), while the emotional versions are mostly Clarify (126) or Escalate (120), reflecting that tone usually makes a case more cautious. {{tab:splits}} shows the expanded dataset by split and action.</p>
+<table id="splits">
+<thead><tr><th>Split</th><th class="n">Families</th><th class="n">Pairs</th><th class="n">Examples</th><th class="n">Proceed</th><th class="n">Clarify</th><th class="n">Escalate</th></tr></thead>
+<tbody>
+<tr><td>Train</td><td class="n">57</td><td class="n">193</td><td class="n">3,281</td><td class="n">1,063</td><td class="n">1,132</td><td class="n">1,086</td></tr>
+<tr><td>Validation</td><td class="n">12</td><td class="n">45</td><td class="n">765</td><td class="n">285</td><td class="n">331</td><td class="n">149</td></tr>
+<tr><td>Test</td><td class="n">12</td><td class="n">42</td><td class="n">714</td><td class="n">238</td><td class="n">238</td><td class="n">238</td></tr>
+<tr><td><strong>Total</strong></td><td class="n">81</td><td class="n">280</td><td class="n">4,760</td><td class="n">1,586</td><td class="n">1,701</td><td class="n">1,473</td></tr>
+</tbody>
+<caption>Expanded dataset by split and gold action</caption>
+</table>
+<p>By emotion profile, the dataset has 2,800 clear, 1,120 mixed, 560 wrong-top, and 280 unavailable examples. The first training run used an earlier version of 240 pairs (4,080 examples, 748 in its test split); the second run added 40 pairs (20 per domain) of calm deliveries of alarming content, as explained in {{chap:09_results}}. Because the families were re-split when the pairs were added, the two runs' test splits are not identical, and the runs are compared on their own test splits.</p>
+<h3>Paired Audio Test Set</h3>
+<p>The audio test set contains 84 clips: a calm and an emotional clip for each of the 42 test-split pairs of the final dataset. The emotional clips are distressed (18), fearful (16), or sarcastic (8). The clips were generated with Gemini TTS (model gemini-3.8-flash-tts) in four voices (two female, two male), one voice per scenario family. The style descriptions sent in the unspoken style field were: calm, "calm, relaxed and steady, an ordinary everyday conversation"; fear, "terrified and anxious, voice trembling and breathless, speaking fast and shakily"; distress, "deeply distressed and tearful, voice breaking, on the verge of crying"; and sarcasm, "heavily sarcastic, flat and mocking, clearly meaning the opposite of the words". The gold action of each clip is the label of its pair version. All 84 clips passed the checks described in {{chap:07_implementation}}; about 20 were also reviewed by ear for emotional delivery.</p>
+
+<h2>Model Configurations</h2>
+<p>{{tab:hparams}} lists the training configuration, shared by both policies. The only difference between the two configuration files is whether the emotion line is included in the prompt.</p>
+<table id="hparams">
+<thead><tr><th>Setting</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Base model</td><td>Qwen/Qwen2.5-1.5B-Instruct, with a three-label classification head</td></tr>
+<tr><td>LoRA rank / alpha / dropout</td><td>16 / 32 / 0.05, on all linear layers</td></tr>
+<tr><td>Learning rate and schedule</td><td>2e-4, linear decay with 6% warm-up</td></tr>
+<tr><td>Epochs</td><td>4, keeping the epoch with the best validation macro-F1</td></tr>
+<tr><td>Batch size</td><td>8, with 2 gradient accumulation steps (effective 16)</td></tr>
+<tr><td>Maximum input length</td><td>256 tokens</td></tr>
+<tr><td>Precision</td><td>Half-precision frozen base, full-precision trainable weights, mixed-precision training</td></tr>
+<tr><td>Class weights (Proceed, Clarify, Escalate)</td><td>1, 1, 2 (run 2); none (run 1)</td></tr>
+<tr><td>Weight decay / gradient clipping</td><td>0 / gradient norm clipped at 1.0</td></tr>
+<tr><td>Random seed</td><td>42</td></tr>
+</tbody>
+<caption>Training configuration of both policies</caption>
+</table>
+<p>The perception configuration uses Whisper large-v3 (beam size 5) on the GPU and the wav2vec 2.0 XLSR model fine-tuned on RAVDESS with the label map of {{tab:labelmap}} and a 10-second SER timeout. For CPU development the application uses Whisper small.en. The response writer uses the gemini-flash-lite-latest model with a temperature of 0.5 and an 8-second timeout, and the agent's speech uses Kokoro-82M with the af_heart voice.</p>
+
+<h2>Hardware and Software Environment</h2>
+<p>{{tab:env}} summarizes the environments used.</p>
+<table id="env">
+<thead><tr><th>Environment</th><th>Hardware</th><th>Used for</th></tr></thead>
+<tbody>
+<tr><td>Kaggle notebook</td><td>NVIDIA Tesla T4 (16 GB), Python 3.13, PyTorch with CUDA</td><td>Policy training, structured test evaluation, GPU audio evaluation and latency</td></tr>
+<tr><td>Development laptop</td><td>Intel Core i3-1315U, 16 GB RAM, no GPU, Windows 11, Python 3.11</td><td>Development, tests, CPU audio evaluation, running the web application</td></tr>
+</tbody>
+<caption>Experimental environments</caption>
+</table>
+<p>The main library versions are Transformers 5.20.1, PEFT 0.21.2, faster-whisper 1.2.1, PyTorch 2.14 (CPU build on the laptop), Pydantic 2.14.1, FastAPI 0.118, and React 19.1.</p>
+
+<h2>Experimental Procedures</h2>
+<h3>Policy Comparison on the Structured Test Split</h3>
+<p>Both policies were trained in the same notebook run, each selected on validation macro-F1, and then used to predict the validation and test splits once. The comparison script computes accuracy, macro-F1, per-class precision and recall, confusion matrices, paired correctness (both versions of a pair correct, matched by simulated reading), and McNemar's exact test over the examples. The analysis script adds breakdowns by rationale code, emotion profile, tone, domain, and risk tier; a pair-level McNemar test, in which each pair version counts once with the majority decision over its simulated readings; and a 95% confidence interval for the accuracy gain from 10,000 bootstrap resamples of the test families.</p>
+<h3>Real-Audio Evaluation</h3>
+<p>The real-audio evaluation ran the 84 clips through the complete pipeline on the T4 GPU (Whisper large-v3 and the SER model), with the agent's question from the scenario as the preceding turn. Both policies decided on the same contexts, and the emotion-aware policy also decided on oracle-transcript contexts. Each clip was perceived one at a time after a warm-up clip, and the policy was additionally timed one call at a time to measure live-turn latency. The same evaluation was also run on the development laptop's CPU to check that the results are consistent across hardware.</p>
+<h3>TTS Engine Selection</h3>
+<p>Before the clips were generated, three expressive TTS services were compared on one test pair (a calm and a fearful version of the same sentence). Each service generated both versions; the team listened to them, and the SER model's reading of each clip was recorded only as a secondary indication. The service whose fearful clip was heard as fearful by the listeners was selected.</p>
+
+<h2>Conclusion</h2>
+<p>This chapter described the datasets, the training and perception configurations, the hardware and software environment, and the procedures of the three FYP-1 experiments. {{chap:09_results}} presents and discusses their results.</p>

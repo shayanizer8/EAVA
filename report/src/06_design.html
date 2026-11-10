@@ -1,0 +1,294 @@
+<!-- chapter: High-Level and Low-Level Design -->
+<p>This chapter specifies the high-level architecture and low-level design of the Emotion-Aware Voice Agent. It explains the factors that constrain the design, the division of responsibilities among subsystems, the interfaces and data contracts joining them, the architectural strategies and alternatives considered, the domain classes, and the policies used to keep the system testable, secure, maintainable, and reproducible. The design preserves the dual-path runtime, the bounded action interface, the transcript-only comparison, and the structured records required by the methodology. It also separates live conversation processing from offline dataset, training, and evaluation work so that research tasks do not become hidden runtime dependencies.</p>
+
+<h2>System Overview</h2>
+<p>The system conducts a spoken conversation while preserving two complementary forms of evidence from every caller utterance. A speech recognition path produces the lexical content, while a speech-emotion recognition path estimates a confidence-weighted emotion vector. A fusion step combines these results with the agent's preceding question into a versioned FusionContext, and a LoRA-adapted decision policy selects one bounded action (Proceed, Clarify, or Escalate). A response language model then words that action within the context of the call, and a TTS model speaks it. Each turn is stored with its session, so evidence, decisions, and latencies remain traceable.</p>
+<p>The live prototype and the offline research workflow share the same data contracts and the same perception and policy code. The online path handles calls, perception, fusion, decisions, and replies. The offline workflow validates and expands the scenario dataset, trains the two policies, generates and checks test audio, and evaluates both agents. Sharing contracts and code means that the audio evaluation runs stored clips through exactly the components a live call uses, without placing dataset generation or training inside the call path.</p>
+
+<h2>Design Considerations</h2>
+<h3>Assumptions and Dependencies</h3>
+<ul>
+<li><strong>Models:</strong> pretrained Whisper, SER, and Qwen2.5 weights are downloaded from public model hubs.</li>
+<li><strong>Hardware:</strong> training and real-time inference use one GPU with 16 GB of memory; development uses a CPU-only laptop.</li>
+<li><strong>Services:</strong> a hosted language model words replies and a hosted TTS service generated the test clips; both have fallbacks or stored outputs.</li>
+<li><strong>Users:</strong> callers need only a browser; researchers need an account.</li>
+<li><strong>Evolution:</strong> versioned contracts and configuration support future models and domains.</li>
+</ul>
+<p>The MVP is restricted to English and the four delivery categories calm, distress, fear, and sarcasm. It assumes that the response model obeys the action selected by the policy; this is enforced by validating every reply against the action. Emotion estimates are treated as uncertain evidence rather than verified statements about a caller's mental state. Any later extension must update the relevant contracts, label map, data, and tests rather than silently broadening the configuration.</p>
+<h3>General Constraints</h3>
+<ul>
+<li><strong>Performance:</strong> perception, fusion, and the decision target 600 ms per utterance on a GPU.</li>
+<li><strong>Memory:</strong> both policies must fit alongside the perception models on one GPU or laptop.</li>
+<li><strong>Interoperability:</strong> model outputs are normalized into the project's contracts.</li>
+<li><strong>Protocols:</strong> JSON over HTTP(S) between the browser, the API server, and an optional GPU worker.</li>
+<li><strong>Repositories:</strong> runtime records in SQLite; research artifacts in versioned files with hashes.</li>
+<li><strong>Privacy:</strong> no caller audio retention; authenticated research access; deletion.</li>
+<li><strong>Verification:</strong> unit, contract, API, and end-to-end tests, plus evaluation scripts.</li>
+<li><strong>Uncertainty:</strong> confidence, degraded flags, and fallbacks are explicit in every record.</li>
+</ul>
+<h3>Goals and Guidelines</h3>
+<ul>
+<li><strong>Simplicity:</strong> bounded actions, typed contracts, and few moving parts.</li>
+<li><strong>Decision first:</strong> the action is selected before any wording is produced.</li>
+<li><strong>Parallel perception:</strong> ASR and SER run on the same utterance at the same time.</li>
+<li><strong>Confidence awareness:</strong> uncertain evidence leads to clarification or review.</li>
+<li><strong>Baseline symmetry:</strong> both agents share inputs, actions, settings, and evaluation.</li>
+<li><strong>Modularity:</strong> components can be replaced behind their interfaces.</li>
+<li><strong>Least retention:</strong> keep only what review and evaluation require.</li>
+<li><strong>Observability:</strong> record versions, hashes, seeds, timings, and fallbacks.</li>
+</ul>
+<h3>Development Methods</h3>
+<p>The project combines Design Science Research with iterative, incremental development. Design science supplies the research cycle: identify the perception-action problem, construct the agent, evaluate it against a controlled baseline, analyze failures, and refine. Incremental development supplies the engineering cycle: implement a thin end-to-end capability, test it, and expand it. FYP-1 proceeded through vertical increments: (1) shared data contracts and the scenario validator; (2) the dataset builder and splits; (3) policy training and offline evaluation of both agents; (4) the perception components and the real-audio evaluation; (5) the web application with live calls, the demo, and session records; and (6) the context-aware response model. A purely sequential process was rejected because data and model findings required repeated refinement, as the second training run shows. A single end-to-end multimodal model was rejected because it would make failures difficult to attribute and would weaken the controlled baseline comparison.</p>
+
+<h2>System Architecture</h2>
+<p>The architecture is a modular client-server design with explicit online and offline boundaries. Newly developed components include the browser client, the API server with its call coordinator, the fusion and dual-policy runtime, the response writer, the dataset tooling, and the evaluation harness. Pretrained models, the hosted language model and TTS services, and SQLite are reused dependencies, described only as far as their interaction with the new components requires.</p>
+<h3>External Context and Interfaces</h3>
+<p>The caller uses a web page that records the microphone, detects utterances, and uploads each one to the API server over HTTP; the reply comes back in the same response as text and audio. The API server delegates the model work to an engine that holds the ASR, SER, and policy models and the TTS model. The engine runs inside the server process, or on a separate GPU worker reached over HTTPS with a shared token; the worker exposes the same operations, so the server does not depend on where the models run. The response writer calls a hosted language model API. Researchers use the same web application, after logging in, to run the demo and review sessions. {{fig:arch}} and {{tab:subsystems}} present the component architecture and the responsibilities of its subsystems.</p>
+<figure id="arch">
+<svg viewBox="0 0 760 360" xmlns="http://www.w3.org/2000/svg" font-family="Times New Roman, serif">
+  <defs><marker id="a5" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#222"/></marker>
+  <style>.b{fill:#fff;stroke:#222;stroke-width:1.3}.g{fill:#f1f1ee;stroke:#222;stroke-width:1.3}.c{fill:none;stroke:#222;stroke-width:1.2;stroke-dasharray:5 3}.h{font-weight:bold;font-size:12.5px}.s{font-size:10.5px}.t{font-size:12px;font-style:italic}</style></defs>
+  <rect class="c" x="10" y="12" width="170" height="336" rx="10"/><text class="t" x="95" y="30" text-anchor="middle">Web client (React)</text>
+  <rect class="b" x="24" y="44" width="142" height="62" rx="7"/><text class="h" x="95" y="68" text-anchor="middle">Call screens</text><text class="s" x="95" y="86" text-anchor="middle">mic, VAD, playback</text>
+  <rect class="b" x="24" y="122" width="142" height="62" rx="7"/><text class="h" x="95" y="146" text-anchor="middle">Demo &amp; Results</text><text class="s" x="95" y="164" text-anchor="middle">side-by-side, export</text>
+  <rect class="b" x="24" y="200" width="142" height="62" rx="7"/><text class="h" x="95" y="224" text-anchor="middle">Session Records</text><text class="s" x="95" y="242" text-anchor="middle">review, delete</text>
+  <rect class="b" x="24" y="278" width="142" height="54" rx="7"/><text class="h" x="95" y="300" text-anchor="middle">Login</text><text class="s" x="95" y="317" text-anchor="middle">signed token</text>
+  <rect class="c" x="215" y="12" width="250" height="336" rx="10"/><text class="t" x="340" y="30" text-anchor="middle">API server (FastAPI)</text>
+  <rect class="b" x="230" y="44" width="220" height="62" rx="7"/><text class="h" x="340" y="66" text-anchor="middle">Call coordinator</text><text class="s" x="340" y="84" text-anchor="middle">session state, goals, escalation events</text>
+  <rect class="b" x="230" y="122" width="220" height="62" rx="7"/><text class="h" x="340" y="144" text-anchor="middle">Response writer</text><text class="s" x="340" y="162" text-anchor="middle">domain context, validation, fallback</text>
+  <rect class="b" x="230" y="200" width="220" height="62" rx="7"/><text class="h" x="340" y="222" text-anchor="middle">Research endpoints</text><text class="s" x="340" y="240" text-anchor="middle">demo data, results, sessions, auth</text>
+  <rect class="g" x="230" y="278" width="220" height="54" rx="7"/><text class="h" x="340" y="300" text-anchor="middle">SQLite database</text><text class="s" x="340" y="317" text-anchor="middle">sessions, turns, escalations</text>
+  <rect class="c" x="500" y="12" width="250" height="250" rx="10"/><text class="t" x="625" y="30" text-anchor="middle">Engine (in-process or GPU worker)</text>
+  <rect class="g" x="515" y="44" width="105" height="62" rx="7"/><text class="h" x="567" y="70" text-anchor="middle">ASR</text><text class="s" x="567" y="88" text-anchor="middle">Whisper large-v3</text>
+  <rect class="g" x="630" y="44" width="105" height="62" rx="7"/><text class="h" x="682" y="70" text-anchor="middle">SER</text><text class="s" x="682" y="88" text-anchor="middle">wav2vec 2.0</text>
+  <rect class="b" x="515" y="122" width="220" height="62" rx="7"/><text class="h" x="625" y="144" text-anchor="middle">Fusion + paired policy</text><text class="s" x="625" y="162" text-anchor="middle">Qwen2.5 base, two LoRA adapters</text>
+  <rect class="g" x="515" y="200" width="220" height="48" rx="7"/><text class="h" x="625" y="220" text-anchor="middle">TTS</text><text class="s" x="625" y="237" text-anchor="middle">Kokoro-82M</text>
+  <rect class="g" x="500" y="278" width="250" height="54" rx="7"/><text class="h" x="625" y="300" text-anchor="middle">Hosted language model API</text><text class="s" x="625" y="317" text-anchor="middle">words replies; templates if unavailable</text>
+  <path d="M166 75 H228 M166 153 H228 M166 231 H228 M166 305 H200 V231" stroke="#222" stroke-width="1.3" fill="none" marker-end="url(#a5)"/>
+  <path d="M450 75 H498 M340 106 V120 M340 262 V276 M450 153 H480 V305 H498" stroke="#222" stroke-width="1.3" fill="none" marker-end="url(#a5)"/>
+  <path d="M567 106 V120 M682 106 V120" stroke="#222" stroke-width="1.2" fill="none" marker-end="url(#a5)"/>
+  <text class="s" x="460" y="68">HTTP</text>
+</svg>
+<figcaption>Component architecture of the emotion-aware voice-agent runtime</figcaption></figure>
+<table id="subsystems">
+<thead><tr><th>Subsystem</th><th>Assigned responsibilities</th></tr></thead>
+<tbody>
+<tr><td>Web client</td><td>Microphone capture, utterance detection, upload, playback, call status; research screens.</td></tr>
+<tr><td>Call coordinator</td><td>Create and close sessions, track the interview goal and last question, store turns, emit escalation events.</td></tr>
+<tr><td>Perception</td><td>Run ASR and SER concurrently and return the transcript, emotion scores, confidence, quality flags, and latencies.</td></tr>
+<tr><td>Fusion and decision</td><td>Build the FusionContext and run both policies on it; the emotion-aware decision acts and the baseline decision is logged.</td></tr>
+<tr><td>Response and speech</td><td>Word the selected action with the domain context and history, validate it, fall back if needed, and synthesize speech.</td></tr>
+<tr><td>Escalation output</td><td>Record a structured handoff event with the reason, urgency, and permitted context; no call transfer.</td></tr>
+<tr><td>Persistence</td><td>Store sessions, turns, events, and accounts in SQLite; research artifacts in versioned files.</td></tr>
+<tr><td>Offline research</td><td>Validate and expand scenarios, train the adapters, generate and check clips, evaluate, and report.</td></tr>
+</tbody>
+<caption>Top-level subsystems and assigned responsibilities</caption>
+</table>
+<h3>Subsystem Architecture</h3>
+<p><strong>Interaction Subsystem.</strong> The browser opens the microphone with echo cancellation and noise suppression, streams samples through an audio worklet, and detects utterances with an adaptive energy threshold. When the caller pauses, the utterance is encoded as a WAV file and uploaded; the microphone is paused while the agent speaks so the agent never hears itself. The screen shows whether the agent is listening, thinking, speaking, or has escalated.</p>
+<p><strong>Perception Subsystem.</strong> The engine submits the same 16 kHz audio to the ASR and SER components concurrently. The ASR component returns normalized text and its latency. The SER component returns the native eight-label scores, the mapped four-tone scores, the top tone, the confidence, and its latency. If SER fails or exceeds its time limit, the result carries no emotion and the turn is marked degraded with the reason.</p>
+<p><strong>Fusion and Decision Subsystem.</strong> The fusion step builds the FusionContext from the perception result, the call's domain, and the agent's last question. The paired policy holds one copy of the Qwen2.5 base model with two LoRA adapters, each with its own classification head; it switches to the emotion-aware adapter for the acting decision and to the baseline adapter for the logged comparison. Because both runs share a base model, this halves the memory needed compared with loading two models, and it was verified to give exactly the same probabilities as separate models.</p>
+<p><strong>Response and Escalation Subsystem.</strong> The response writer builds a prompt from the domain context pack (persona, purpose, situation, the meaning of each action in that domain, and safety and style rules), the full conversation, a summary of how the caller sounded, the fixed decision, and the turn's task, which depends on the action and the interview's progress. The reply is validated against the action before it is spoken. On Escalate, the coordinator stores an escalation event and ends the call after the handoff message. {{fig:seq}} shows the runtime sequence for one caller utterance.</p>
+<figure id="seq">
+<svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" font-family="Times New Roman, serif" font-size="11">
+  <defs><marker id="a6" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#222"/></marker>
+  <style>.ll{stroke:#555;stroke-width:1;stroke-dasharray:5 4}.m{stroke:#222;stroke-width:1.2;fill:none}.r{stroke:#222;stroke-width:1.2;fill:none;stroke-dasharray:4 3}.hd{font-weight:bold;font-size:12px}</style></defs>
+  <rect x="2" y="2" width="756" height="326" rx="10" fill="none" stroke="#222"/>
+  <text class="hd" x="55" y="26" text-anchor="middle">Browser</text><text class="hd" x="165" y="26" text-anchor="middle">API server</text>
+  <text class="hd" x="275" y="26" text-anchor="middle">ASR</text><text class="hd" x="365" y="26" text-anchor="middle">SER</text>
+  <text class="hd" x="455" y="26" text-anchor="middle">Fusion+Policy</text><text class="hd" x="565" y="26" text-anchor="middle">Response LLM</text>
+  <text class="hd" x="665" y="26" text-anchor="middle">TTS</text>
+  <path class="ll" d="M55 34 V318 M165 34 V318 M275 34 V318 M365 34 V318 M455 34 V318 M565 34 V318 M665 34 V318"/>
+  <path class="m" d="M55 52 H163" marker-end="url(#a6)"/><text x="60" y="48">utterance WAV</text>
+  <path class="m" d="M165 76 H273" marker-end="url(#a6)"/><text x="172" y="72">audio</text>
+  <path class="m" d="M165 92 H363" marker-end="url(#a6)"/><text x="290" y="88">same audio (parallel)</text>
+  <path class="r" d="M275 116 H167" marker-end="url(#a6)"/><text x="180" y="112">transcript</text>
+  <path class="r" d="M365 132 H167" marker-end="url(#a6)"/><text x="268" y="128">emotion scores</text>
+  <path class="m" d="M165 156 H453" marker-end="url(#a6)"/><text x="290" y="152">context + last question</text>
+  <path class="r" d="M455 180 H167" marker-end="url(#a6)"/><text x="268" y="176">action (+ baseline action)</text>
+  <path class="m" d="M165 204 H563" marker-end="url(#a6)"/><text x="330" y="200">action, history, voice summary, task</text>
+  <path class="r" d="M565 228 H167" marker-end="url(#a6)"/><text x="330" y="224">reply text (validated)</text>
+  <path class="m" d="M165 252 H663" marker-end="url(#a6)"/><text x="400" y="248">reply text</text>
+  <path class="r" d="M665 276 H167" marker-end="url(#a6)"/><text x="400" y="272">reply audio</text>
+  <path class="r" d="M165 300 H57" marker-end="url(#a6)"/><text x="62" y="296">reply text + audio</text>
+  <text x="172" y="316" font-style="italic">turn stored in SQLite</text>
+</svg>
+<figcaption>Runtime sequence for one committed caller utterance</figcaption></figure>
+<p><strong>Offline Dataset, Training, and Evaluation Subsystem.</strong> This workflow supports the research objectives without becoming part of live call processing. The validator and builder turn authored scenario files into the split dataset; the training script fine-tunes both policies; the clip generator and checker produce the paired audio test set; and the evaluation scripts compare the agents on the test split and on the clips. The audio evaluation uses the same perception and policy code as a live call, so its results describe the deployed pipeline.</p>
+<h3>Detailed Data and Interface Design</h3>
+<p>{{tab:contracts}} lists the data contracts exchanged between components. They are defined as typed Pydantic models in a shared package and validated at every boundary: unknown enumeration values, emotion scores that do not sum to one, inconsistent availability flags, and probability sets that do not cover exactly the three actions are rejected.</p>
+<table id="contracts">
+<thead><tr><th>Contract</th><th>Fields and use</th></tr></thead>
+<tbody>
+<tr><td>EmotionScores</td><td>distress, fear, sarcasm, calm in [0, 1], summing to 1 within 0.001.</td></tr>
+<tr><td>PerceptionResult</td><td>transcript, ASR latency, optional emotion scores with top label, SER confidence, and SER latency (all present or all absent), quality flags.</td></tr>
+<tr><td>FusionContext</td><td>schema version, domain, transcript, emotion_available, optional emotion and confidence, preceding turns; the policy input.</td></tr>
+<tr><td>PolicyDecision</td><td>action, and probabilities for exactly Proceed, Clarify, and Escalate summing to 1.</td></tr>
+<tr><td>ScenarioRow</td><td>An authored pair with the labelling rules of {{tab:rationale}}.</td></tr>
+<tr><td>PolicyExample</td><td>One training example: IDs, split, risk tier, true tone, emotion profile, rationale code, context, gold action.</td></tr>
+<tr><td>Clip</td><td>A test clip: clip and pair IDs, domain, prompt, transcript, tone, gold action, voice, path, SHA-256.</td></tr>
+<tr><td>Turn analysis (API)</td><td>transcript, emotion, top tone, confidence, degraded flag, both agents' decisions, and stage latencies; returned by the engine locally or by the GPU worker.</td></tr>
+</tbody>
+<caption>Detailed data and interface contracts</caption>
+</table>
+<h3>Decomposition Rationale and Patterns</h3>
+<p>The decomposition applies the Adapter pattern around external models and services, a Pipeline pattern for turn processing, a Strategy pattern for the baseline versus emotion-aware policies (two adapters behind one interface), and a Repository pattern for the session store. Separating perception, fusion, policy, and response generation allows independent profiling, replacement, and failure attribution. A raw-audio end-to-end multimodal policy was rejected because the available data and compute are insufficient and because it would obscure which modality caused a decision. A real-time media server was not used because the agent works one committed utterance at a time: Whisper and the SER model both need the complete utterance, so uploading each utterance over HTTP gives the same behavior with far less infrastructure.</p>
+
+<h2>Architectural Strategies</h2>
+<h3>Concurrent Dual-Path Perception</h3>
+<p>ASR and SER receive the same audio and run concurrently, which limits the added latency to the slower branch rather than their sum; sequential execution was rejected because it threatens the latency target. The SER result is awaited with a timeout, and a failure produces an explicit degraded turn rather than an unrecorded gap.</p>
+<h3>Structured Feature Fusion</h3>
+<p>The system fuses interpretable transcript and emotion records into one structured input consumed by a single policy. Unlike late fusion, which combines independent per-modality decisions, both signals enter the same policy input. This makes inputs inspectable, versionable, and ablatable, and it gives the baseline and the emotion-aware policy a common input shape: the baseline simply omits the emotion line. Fusion of raw embeddings was rejected for the MVP because it would require far more paired audio data and multimodal training.</p>
+<h3>Dedicated Decision Policy before Response Generation</h3>
+<p>A LoRA-adapted compact language model returns one of three actions before a general language model writes a reply. This creates a machine-verifiable endpoint and prevents response fluency from being mistaken for decision correctness. Letting the response model decide and speak in one step was rejected because its internal action would be difficult to score or constrain. The response model is told the decision is final, and replies that contradict it are replaced, so a malformed reply can never change the selected action.</p>
+<h3>Adapter-Based Model and Service Integration</h3>
+<p>Whisper, the SER model, the policy runtime, the response model, and TTS are accessed through project-owned classes. The engine can run in the server or on a GPU worker with the same interface, and the response writer and TTS have fallbacks. Provider-specific details stay in the adapters, so replacing a model or service does not change the contracts or the call logic.</p>
+<h3>Persistence and Model Lifecycle</h3>
+<p>Runtime records are stored in SQLite; research artifacts (dataset, manifests, adapters, predictions, clips, and evaluation results) are stored as versioned files with hashes. An adapter is used in the prototype only after its validation and test evaluation; promotion and rollback infrastructure is outside the project scope. Run folders from earlier training runs are archived so that results can be compared across runs.</p>
+<h3>Communication, Error Recovery, and Resource Management</h3>
+<p>The browser and server communicate with JSON and file uploads over HTTP; the server and an optional GPU worker communicate over HTTPS with a bearer token. Timeouts bound every external call, clip generation retries temporary service errors with growing waits and stops cleanly at a daily quota, and every fallback is recorded. Models are loaded once, in the background when the server starts, and warmed up with a silent turn; a lock serializes turns on the shared models. The two policies share one base model to fit memory.</p>
+<h3>Extensibility Strategy</h3>
+<p>New emotion categories, domains, or providers are introduced through the label map, the domain context packs and goals, new adapters, and retrained policy adapters. Stable contracts remain backward compatible within a schema version, so existing experiments stay interpretable while an extension is evaluated at its own boundary.</p>
+
+<h2>Domain Model / Class Diagram</h2>
+<p>The class diagram in {{fig:classes}} models the runtime domain of the Emotion-Aware Voice Agent: the voice session, its turns, the perception evidence, the fusion context, the decisions of both agents, the agent's reply, and the optional escalation event. A VoiceSession contains zero or more Turns. Each caller turn has one PerceptionResult, which may include EmotionScores. A FusionContext is built from the perception result and the preceding agent question, and each context yields one PolicyDecision per agent; the emotion-aware decision drives an AgentReply, and an EscalationEvent exists only when that decision is Escalate. Each decision is made by a trained PolicyRun (adapter and configuration).</p>
+<figure id="classes">
+<svg viewBox="0 0 760 470" xmlns="http://www.w3.org/2000/svg" font-family="Times New Roman, serif" font-size="11">
+  <defs><style>.box{fill:#fff;stroke:#222;stroke-width:1.2}.ln{stroke:#222;stroke-width:1.1;fill:none}.n{font-weight:bold;font-size:12px}</style></defs>
+  <!-- VoiceSession -->
+  <rect class="box" x="10" y="10" width="200" height="150"/><text class="n" x="110" y="27" text-anchor="middle">VoiceSession</text>
+  <path class="ln" d="M10 34 H210 M10 126 H210"/>
+  <text x="16" y="49">- id: UUID</text><text x="16" y="63">- domain: Domain</text><text x="16" y="77">- startedAt, endedAt [0..1]</text>
+  <text x="16" y="91">- status, consent: bool</text><text x="16" y="105">- step: int, lastQuestion: str</text><text x="16" y="119">- escalated: bool</text>
+  <text x="16" y="141">+ addTurn(): Turn</text><text x="16" y="155">+ end(): duration</text>
+  <!-- Turn -->
+  <rect class="box" x="280" y="10" width="200" height="136"/><text class="n" x="380" y="27" text-anchor="middle">Turn</text>
+  <path class="ln" d="M280 34 H480 M280 126 H480"/>
+  <text x="286" y="49">- index: int</text><text x="286" y="63">- role: agent | caller</text><text x="286" y="77">- offsetMs: int</text>
+  <text x="286" y="91">- text: str</text><text x="286" y="105">- audioHash: str [0..1]</text><text x="286" y="119">- latency: Map</text>
+  <text x="286" y="141">+ isCaller(): bool</text>
+  <!-- PerceptionResult -->
+  <rect class="box" x="545" y="10" width="205" height="136"/><text class="n" x="647" y="27" text-anchor="middle">PerceptionResult</text>
+  <path class="ln" d="M545 34 H750 M545 126 H750"/>
+  <text x="551" y="49">- transcript: str</text><text x="551" y="63">- asrLatencyMs: int</text><text x="551" y="77">- topLabel: Tone [0..1]</text>
+  <text x="551" y="91">- serConfidence: float [0..1]</text><text x="551" y="105">- serLatencyMs [0..1]</text><text x="551" y="119">- qualityFlags</text>
+  <text x="551" y="141">+ degraded(): bool</text>
+  <!-- EmotionScores -->
+  <rect class="box" x="565" y="190" width="185" height="96"/><text class="n" x="657" y="207" text-anchor="middle">EmotionScores</text>
+  <path class="ln" d="M565 214 H750 M565 266 H750"/>
+  <text x="571" y="229">- distress, fear: float</text><text x="571" y="243">- sarcasm, calm: float</text><text x="571" y="257">(sum to 1)</text>
+  <text x="571" y="281">+ top(): Tone</text>
+  <!-- FusionContext -->
+  <rect class="box" x="290" y="190" width="200" height="110"/><text class="n" x="390" y="207" text-anchor="middle">FusionContext</text>
+  <path class="ln" d="M290 214 H490 M290 280 H490"/>
+  <text x="296" y="229">- schemaVersion: str</text><text x="296" y="243">- domain, transcript</text><text x="296" y="257">- emotionAvailable: bool</text>
+  <text x="296" y="271">- precedingTurns: List</text>
+  <text x="296" y="295">+ format(useEmotion): str</text>
+  <!-- PolicyDecision -->
+  <rect class="box" x="290" y="340" width="200" height="96"/><text class="n" x="390" y="357" text-anchor="middle">PolicyDecision</text>
+  <path class="ln" d="M290 364 H490 M290 416 H490"/>
+  <text x="296" y="379">- agent: emotion | baseline</text><text x="296" y="393">- action: Action</text><text x="296" y="407">- actionProbs: Map</text>
+  <text x="296" y="431">+ confidence(): float</text>
+  <!-- PolicyRun -->
+  <rect class="box" x="565" y="340" width="185" height="96"/><text class="n" x="657" y="357" text-anchor="middle">PolicyRun</text>
+  <path class="ln" d="M565 364 H750 M565 416 H750"/>
+  <text x="571" y="379">- baseModel: str</text><text x="571" y="393">- useEmotion: bool</text><text x="571" y="407">- adapter, config</text>
+  <text x="571" y="431">+ decide(context)</text>
+  <!-- AgentReply -->
+  <rect class="box" x="10" y="250" width="200" height="82"/><text class="n" x="110" y="267" text-anchor="middle">AgentReply</text>
+  <path class="ln" d="M10 274 H210 M10 312 H210"/>
+  <text x="16" y="289">- text: str</text><text x="16" y="303">- source: llm | template</text>
+  <text x="16" y="327">+ validFor(action): bool</text>
+  <!-- EscalationEvent -->
+  <rect class="box" x="10" y="370" width="200" height="90"/><text class="n" x="110" y="387" text-anchor="middle">EscalationEvent</text>
+  <path class="ln" d="M10 394 H210 M10 440 H210"/>
+  <text x="16" y="409">- reason: str</text><text x="16" y="423">- urgency: High | Medium</text><text x="16" y="437">- status, context: JSON</text>
+  <text x="16" y="455">+ emit()</text>
+  <!-- relations -->
+  <path class="ln" d="M210 60 H280"/><path d="M210 60 l8 -5 l8 5 l-8 5 z" fill="#222"/>
+  <text x="224" y="52">1</text><text x="262" y="52">0..*</text>
+  <path class="ln" d="M480 78 H545"/><text x="486" y="70">1</text><text x="530" y="70">0..1</text>
+  <path class="ln" d="M657 146 V190"/><text x="662" y="160">0..1</text>
+  <path class="ln" d="M600 146 V170 H440 V190"/><text x="445" y="182">builds</text>
+  <path class="ln" d="M390 300 V340"/><text x="395" y="318">1 .. 2 (one per agent)</text>
+  <path class="ln" d="M490 388 H565"/><text x="500" y="380">made by</text><text x="540" y="400">1</text>
+  <path class="ln" d="M290 388 H250 V291 H210"/><text x="216" y="285">drives 0..1</text>
+  <path class="ln" d="M250 388 V415 H210"/><text x="214" y="410">raises 0..1</text>
+  <path class="ln" d="M60 160 V250"/><text x="66" y="210">1 (session) owns</text>
+</svg>
+<figcaption>UML class diagram for the runtime emotion-aware voice-agent domain</figcaption></figure>
+
+<h2>Policies and Tactics</h2>
+<h3>Product, Coding, and Source-Organization Policies</h3>
+<ul>
+<li><strong>Language:</strong> Python with typed Pydantic contracts for the backend; React for the web client.</li>
+<li><strong>Storage:</strong> SQLite for runtime records; versioned files with hashes for research artifacts.</li>
+<li><strong>Coding:</strong> PEP 8, Ruff linting and formatting, type hints, small modules, and review.</li>
+<li><strong>Configuration:</strong> model IDs, label maps, prompts, thresholds, and limits live in versioned configuration.</li>
+<li><strong>Secrets:</strong> API keys and tokens stay in a local environment file excluded from version control.</li>
+</ul>
+<p>{{tab:dirs}} maps the source directories to their responsibilities.</p>
+<table id="dirs">
+<thead><tr><th>Source directory</th><th>Responsibility</th></tr></thead>
+<tbody>
+<tr><td>apps/web</td><td>React web client: call screens, login, Demo and Results, Session Records.</td></tr>
+<tr><td>services/api</td><td>FastAPI server: calls, research endpoints, authentication, SQLite storage, demo data.</td></tr>
+<tr><td>services/agent</td><td>Engine (perception, fusion, both policies, TTS), domain context packs, response writer, speech.</td></tr>
+<tr><td>services/perception</td><td>Audio utilities, ASR and SER components, label mapping, concurrent perception.</td></tr>
+<tr><td>services/policy</td><td>Fusion context builder and policy runtimes (paired adapters).</td></tr>
+<tr><td>services/gpu</td><td>The engine as an HTTP GPU worker, with a deployment definition for a serverless GPU platform.</td></tr>
+<tr><td>research</td><td>Dataset expansion, policy training and metrics, TTS clip tooling, scenario files.</td></tr>
+<tr><td>shared/contracts</td><td>Versioned enumerations, data contracts, and validation rules.</td></tr>
+<tr><td>scripts, notebooks</td><td>Command-line tools and the Kaggle training and evaluation notebooks.</td></tr>
+<tr><td>tests, configs</td><td>Automated tests; model, training, perception, TTS, and application configuration.</td></tr>
+</tbody>
+<caption>Source directory responsibilities</caption>
+</table>
+<h3>Interface and Protocol Tactics</h3>
+<p>{{tab:tactics}} summarizes the interfaces, protocols, and tactics used at component boundaries.</p>
+<table id="tactics">
+<thead><tr><th>Interface</th><th>Protocol and tactic</th></tr></thead>
+<tbody>
+<tr><td>Browser to API server</td><td>HTTP REST with JSON and multipart audio upload; microphone consent; the reply's text and audio return in the same response.</td></tr>
+<tr><td>API server to engine</td><td>In-process calls, or HTTPS to a GPU worker with a bearer token and timeout; local fallback if unreachable.</td></tr>
+<tr><td>API server to language model</td><td>HTTPS with an API key; timeout; validation of the reply; template fallback.</td></tr>
+<tr><td>Research screens to API server</td><td>Signed, expiring bearer tokens; 401 responses redirect to the login page.</td></tr>
+<tr><td>Services to SQLite</td><td>Repository class with a lock, foreign keys enforced, cascading deletes.</td></tr>
+</tbody>
+<caption>Interface and protocol tactics</caption>
+</table>
+<h3>Algorithmic, Latency, and Reliability Tactics</h3>
+<ul>
+<li>Run ASR and SER concurrently on the same utterance; time out SER and degrade explicitly.</li>
+<li>Normalize SER probabilities through a versioned label map.</li>
+<li>Use a classification head so the policy can only output one of the three actions.</li>
+<li>Share one base model between both policies; load and warm the models once.</li>
+<li>Validate every reply against its action and fall back to fixed wording.</li>
+<li>Give the policy only the agent's actual question, not greetings or acknowledgements.</li>
+</ul>
+<h3>Security, Privacy, and User-Interface Tactics</h3>
+<ul>
+<li>Authentication protects the research screens; passwords are hashed with scrypt.</li>
+<li>Caller audio is not stored; only its hash.</li>
+<li>Secrets stay out of version control; worker calls carry a token.</li>
+<li>Caller screens stay simple; research screens expose the evaluation evidence.</li>
+<li>Emotion is displayed as a reading, never as a diagnosis or intent.</li>
+</ul>
+<h3>Testing and Requirements Traceability</h3>
+<p>{{tab:testlevels}} summarizes the testing levels and representative checks. Each requirement maps to the component that implements it and to the tests or evaluation that check it: parallel extraction maps to the perception component and its tests and to the audio evaluation; the trained fusion policy maps to the FusionContext, the policy runtime, and the comparison scripts; the transcript-only comparison maps to the shared prompt format, whose tests check that the baseline never sees emotion; and escalation maps to the call coordinator and the API tests for the handoff event.</p>
+<table id="testlevels">
+<thead><tr><th>Test level</th><th>Representative checks</th></tr></thead>
+<tbody>
+<tr><td>Unit</td><td>Label mapping, score normalization, contract validation, dataset expansion and splits, prompt format, metrics, WER, token signing.</td></tr>
+<tr><td>Contract</td><td>JSON round trips and rejection of invalid scores, probabilities, availability flags, and scenario rows.</td></tr>
+<tr><td>API integration</td><td>Calls, goals, Clarify and Escalate behavior, session storage, filters, deletion, login, export, with a fake model pipeline.</td></tr>
+<tr><td>End-to-end</td><td>Real models on the laptop: demo runs, a full call with spoken replies, and session review through the running server.</td></tr>
+<tr><td>Model evaluation</td><td>Frozen test split, paired audio clips, per-class recall, and latency budgets.</td></tr>
+</tbody>
+<caption>Test levels and representative checks</caption>
+</table>
+<h3>Build, Delivery, and Maintenance Tactics</h3>
+<p>Ruff formats and lints the Python code, pytest runs the automated test suite before changes are committed, and the web client is built with Vite into static files that the API server serves. All work is committed to a single main branch on GitHub. Training and GPU evaluation notebooks clone the repository, so each run uses a known version of the code. Production deployment and rollback automation are outside scope.</p>
+
+<h2>Conclusion</h2>
+<p>The design meets the project's research and software requirements by separating capture, parallel perception, fusion, bounded decision-making, response generation, persistence, and offline evaluation behind explicit contracts. The architecture and sequence diagrams explain runtime collaboration; the strategy sections document alternatives and trade-offs; the class model defines the runtime structure; and the policies cover source organization, protocols, algorithms, privacy, testing, and maintenance. {{chap:07_implementation}} describes how this design was implemented and tested.</p>

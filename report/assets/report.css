@@ -1,0 +1,100 @@
+/* Print layout for the FYP report, rendered with Paged.js in Chromium. */
+@page {
+  size: A4;
+  margin: 25mm 24mm 24mm 26mm;
+}
+@page front {
+  @bottom-center { content: counter(page, lower-roman); font: 10.5pt "Times New Roman", serif; }
+}
+@page cover { @bottom-center { content: none; } }
+@page main {
+  @top-left { content: string(chapter); font: italic 9.5pt "Times New Roman", serif; color: #444; }
+  @top-right { content: counter(page); font: 9.5pt "Times New Roman", serif; color: #444; }
+}
+@page main:first { @top-left { content: none; } @top-right { content: none; }
+  @bottom-center { content: counter(page); font: 10.5pt "Times New Roman", serif; } }
+
+html { font-family: "Times New Roman", "Liberation Serif", Times, serif; font-size: 11.5pt; line-height: 1.42; color: #111; }
+body { margin: 0; }
+p { margin: 0 0 0.7em; text-align: justify; hyphens: auto; }
+a { color: inherit; text-decoration: none; }
+code, .mono { font-family: "Consolas", "Courier New", monospace; font-size: 9.6pt; }
+pre {
+  font-family: "Consolas", "Courier New", monospace; font-size: 8.8pt; line-height: 1.32;
+  background: #f5f5f3; border: 1px solid #ddd; border-radius: 3px; padding: 7px 9px;
+  white-space: pre-wrap; break-inside: avoid; margin: 0.4em 0 0.9em;
+}
+ul, ol { margin: 0 0 0.8em; padding-left: 1.4em; }
+li { margin-bottom: 0.18em; text-align: justify; }
+strong { font-weight: bold; }
+
+/* Front matter */
+.front { page: front; }
+.cover { page: cover; text-align: center; padding-top: 18mm; }
+.cover .uni { font-size: 17pt; font-weight: bold; margin-bottom: 32mm; }
+.cover .title { font-size: 26pt; font-weight: bold; margin-bottom: 26mm; }
+.cover table { margin: 0 auto 22mm; font-size: 13pt; border-collapse: collapse; }
+.cover td { padding: 3px 14px; text-align: left; border: 0; }
+.cover .sup { font-size: 13.5pt; margin-bottom: 30mm; }
+.cover .kind { font-size: 14pt; font-weight: bold; margin-bottom: 4mm; }
+.cover .date { font-size: 12.5pt; }
+.front-page { break-before: page; }
+.front-title { font-size: 20pt; font-weight: bold; margin: 0 0 12mm; }
+.sign-block p { text-align: left; margin-bottom: 0.4em; }
+
+/* Contents lists */
+.toc { list-style: none; padding: 0; margin: 0; }
+.toc li { display: flex; align-items: baseline; margin: 0.12em 0; text-align: left; }
+.toc li .t { flex: 0 1 auto; }
+.toc li .dots { flex: 1 1 auto; border-bottom: 1px dotted #777; margin: 0 6px; transform: translateY(-3px); min-width: 12px; }
+.toc li a.p::after { content: target-counter(attr(href), page); }
+.toc li.l1 { font-weight: bold; margin-top: 0.55em; }
+.toc li.l2 { padding-left: 1.6em; }
+.toc li.l3 { padding-left: 3.4em; font-size: 10.6pt; }
+.toc li.front a.p::after { content: target-counter(attr(href), page, lower-roman); }
+.toc .num { display: inline-block; min-width: 2.6em; }
+.toc li.l2 .num { min-width: 2.9em; }
+.toc li.l3 .num { min-width: 3.6em; }
+/* Hanging indent so wrapped entries line up after the number. */
+.toc li.l1 .t { padding-left: 2.6em; text-indent: -2.6em; }
+.toc li.l2 .t { padding-left: 2.9em; text-indent: -2.9em; }
+.toc li.l3 .t { padding-left: 3.6em; text-indent: -3.6em; }
+.toc li.front .t { padding-left: 0; text-indent: 0; }
+.first-chapter { counter-reset: page 1; }
+
+/* Chapters */
+.chapter { page: main; break-before: page; }
+h1.chapter-title { string-set: chapter attr(data-running); font-size: 22pt; margin: 6mm 0 9mm; line-height: 1.15; }
+h1.chapter-title .chap-label { display: block; font-size: 15pt; font-weight: normal; margin-bottom: 4mm; color: #333; }
+h2 { font-size: 14pt; margin: 1.15em 0 0.45em; break-after: avoid; }
+h3 { font-size: 12.3pt; margin: 1em 0 0.4em; break-after: avoid; }
+h4 { font-size: 11.5pt; margin: 0.9em 0 0.35em; break-after: avoid; font-style: italic; }
+.secnum { margin-right: 0.55em; }
+
+/* Figures and tables */
+figure { margin: 0.8em 0 1.1em; text-align: center; break-inside: avoid; }
+figure img { max-width: 100%; max-height: 165mm; border: 1px solid #ccc; }
+figure img.plain { border: 0; }
+figure svg { max-width: 100%; height: auto; }
+figcaption, caption { font-size: 10.3pt; margin-top: 0.45em; text-align: center; }
+figcaption b, caption b { font-weight: bold; }
+table { border-collapse: collapse; width: 100%; margin: 0.6em 0 1.1em; font-size: 10pt; line-height: 1.3; }
+table.wrap { break-inside: auto; }
+caption { caption-side: bottom; }
+th, td { border: 1px solid #9a9a9a; padding: 3.5px 6px; text-align: left; vertical-align: top; }
+th { background: #ececea; font-weight: bold; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+tr { break-inside: avoid; }
+thead { display: table-header-group; }
+table.uc tr:not(.f) td:first-child { width: 24%; font-weight: bold; }
+table.uc td.flowhead { background: #ececea; font-weight: bold; text-align: center; }
+table.uc tr.f td { width: 50%; }
+table.uc tr.fh td { background: #f4f4f2; font-style: italic; width: 50%; font-weight: normal; }
+.note { font-size: 10.3pt; color: #333; }
+.keep { break-inside: avoid; }
+.pagebreak { break-before: page; }
+
+/* Bibliography */
+.bib { padding-left: 0; list-style: none; }
+.bib li { display: flex; gap: 0.6em; margin-bottom: 0.55em; text-align: left; font-size: 10.8pt; }
+.bib .tag { flex: 0 0 2.6em; }

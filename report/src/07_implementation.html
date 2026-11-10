@@ -1,0 +1,125 @@
+<!-- chapter: Implementation and Test Cases -->
+<p>This chapter describes how the components designed in {{chap:06_design}} were implemented in FYP-1, the engineering problems that had to be solved along the way, and the tests used to verify them. The implementation is a single Python repository with a React web client, organized as in {{tab:dirs}}. It contains 48 Python modules and scripts, a React client, two Kaggle notebooks, and an automated test suite of 177 tests.</p>
+
+<h2>Implementation Overview</h2>
+<p>{{tab:stack}} lists the main technologies and the role each plays. The system was developed in vertical increments: each increment added a testable capability (contracts, dataset, training, perception, audio evaluation, web application, response model) on top of the previous ones.</p>
+<table id="stack">
+<thead><tr><th>Area</th><th>Technology</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td>Contracts</td><td>Pydantic 2</td><td>Typed, validated data shapes shared by all components.</td></tr>
+<tr><td>Decision policy</td><td>Qwen2.5-1.5B-Instruct, Transformers, PEFT (LoRA)</td><td>Fine-tuned three-way classifier for Proceed, Clarify, Escalate.</td></tr>
+<tr><td>ASR</td><td>faster-whisper (Whisper large-v3)</td><td>Speech to text.</td></tr>
+<tr><td>SER</td><td>wav2vec 2.0 XLSR fine-tuned on RAVDESS</td><td>Speech to emotion probabilities.</td></tr>
+<tr><td>Response model</td><td>Gemini text model (Flash-Lite) over REST</td><td>Words the agent's turn for the chosen action.</td></tr>
+<tr><td>Speech output</td><td>Kokoro-82M</td><td>Speaks the agent's reply.</td></tr>
+<tr><td>Test audio</td><td>Gemini TTS</td><td>Generates the paired emotional test clips.</td></tr>
+<tr><td>Backend</td><td>FastAPI, Uvicorn, SQLite</td><td>REST API, call coordination, storage, authentication.</td></tr>
+<tr><td>Frontend</td><td>React 19, React Router, Vite, Web Audio API</td><td>Caller and researcher screens, microphone capture.</td></tr>
+<tr><td>Training and GPU evaluation</td><td>Kaggle notebooks, NVIDIA T4</td><td>Fine-tuning and GPU latency measurement.</td></tr>
+<tr><td>Quality</td><td>pytest, Ruff</td><td>Automated tests, linting, formatting.</td></tr>
+</tbody>
+<caption>Implementation technologies and their roles</caption>
+</table>
+
+<h2>Shared Data Contracts</h2>
+<p>All components exchange data through the Pydantic models of the shared contracts package (schema version 0.2). Validation rules are part of the models, so invalid data is rejected wherever it is created. For example, EmotionScores requires the four scores to sum to one within 0.001; PerceptionResult requires the emotion scores, top label, and SER confidence to be present or absent together; FusionContext requires the availability flag to match the presence of emotion scores; PolicyDecision requires probabilities for exactly the three actions; and ScenarioRow enforces the labelling rules of each rationale code and the rule that the emotional version is never less cautious than the calm one. Scenario files are validated with a script that reports the physical line number of every error, so authors can fix rows quickly.</p>
+
+<h2>Scenario Dataset Tooling</h2>
+<p>The dataset builder reads all scenario files, rejects duplicate pair IDs and families that span more than one domain or risk tier, assigns families to splits, and expands every pair into 17 examples as described in {{chap:05_methodology}}. Each example is a PolicyExample whose context is built exactly as a live turn would build it, with the agent's question as the preceding turn. Randomness comes from a seeded generator, so a build is deterministic. The builder writes the dataset as JSON Lines and a manifest with the settings, the seed, the SHA-256 hashes of every input and the output, and the counts per split, action, domain, and profile. The FYP-1 dataset contains 4,760 examples from 280 pairs in 81 families: 3,281 training, 765 validation, and 714 test examples.</p>
+
+<h2>Decision Policy Training</h2>
+<p>The training module builds the policy from the base model loaded as a sequence classifier with three labels, wraps it with LoRA adapters on all linear layers, and trains the adapters and the classification head. The frozen base weights are kept in half precision on the GPU to save memory, while the trainable weights stay in full precision for stable mixed-precision training. The loss is cross-entropy with class weights, and gradients are clipped and accumulated. After every epoch the validation split is predicted; the adapter with the best validation macro-F1 is saved. After training, the best adapter is reloaded, the validation and test splits are predicted once, single-utterance latency is measured, and everything is written to the run folder. The two policies are trained by the same script from two configuration files that differ only in the run name and the use_emotion flag; a test checks this.</p>
+<p>Training runs in a Kaggle notebook on a T4 GPU. Three practical problems had to be solved there. An outdated quantization library preinstalled on Kaggle made the PEFT library refuse to wrap linear layers, so the notebook removes it and the code tells PEFT it is absent. The first configuration ran out of GPU memory, which was solved by the half-precision base weights and a batch size of eight with two accumulation steps (an effective batch of 16). Finally, the notebook clones the repository with a read-only access token and removes the token from the saved configuration so it never appears in notebook outputs.</p>
+
+<h2>Perception Components</h2>
+<p>The ASR component wraps faster-whisper and selects the device and numeric precision automatically. The SER component loads the pretrained wav2vec 2.0 model and applies its classification head to the mean of the frame representations, then maps the eight native probabilities to the four project tones with the versioned label map. During integration, a subtle defect was found: the published checkpoint stores its classification head under names that the standard Transformers class does not expect, so loading it with the standard class silently created a randomly initialized head, producing confident but meaningless emotions. The fix reimplements the checkpoint's head (a dense layer with a tanh activation followed by an output layer over mean-pooled features), loads its weights directly from the checkpoint file, and fails loudly if any weight is missing or unexpected. A test checks the head's shapes and strict loading.</p>
+<p>The perceiver submits ASR and SER to a two-thread pool on the same audio and waits for SER with a configurable timeout. It returns a PerceptionResult together with the native scores and any SER error, and marks the turn degraded when SER is unavailable. Audio is loaded from a file or from uploaded bytes, converted to mono, and resampled to 16 kHz.</p>
+
+<h2>Test Audio Generation and Checking</h2>
+<p>The clip generator builds two clips per test-split pair from the dataset, assigns one of four voices per scenario family (so both clips of a pair share a voice), and calls the TTS API with the sentence as the spoken text and the tone in the style field. It decodes the returned 24 kHz audio, resamples it to 16 kHz, saves it, and rewrites the manifest after every clip, so a run can stop at any point without losing work. Temporary errors and per-minute rate limits are retried with waits of 30, 60, 90 seconds and so on, while a daily quota stops the run cleanly with a message; rerunning continues from the missing clips. The checker transcribes every clip with Whisper, computes its word error rate against the script, flags clipping and very short clips, and writes a listening sheet. Of the 84 clips, 18 were flagged for word differences: 12 were formatting differences (numbers written as digits, British spellings, a place name, punctuation) and 6 were cases where the listening review found that the TTS had said the correct words and the ASR had misheard them. No clip needed to be regenerated.</p>
+
+<h2>Real-Audio Evaluation Harness</h2>
+<p>The audio evaluation script processes every clip in the manifest through the perceiver, one clip at a time after a warm-up clip, and times each perception. It then runs the emotion-aware policy on the real contexts and on oracle-transcript contexts (the scripted sentence in place of Whisper's transcript), and the baseline on the real contexts. With the turn-latency option it also times one-at-a-time policy calls, so that the latency of a live turn can be computed. It writes a summary (decision metrics, McNemar's test, word error rate, SER accuracy and confusion, and latency percentiles) and a per-clip record with all evidence and decisions. A safeguard stops the evaluation if the SER model fails on every clip, so that emotion-free results can never be reported as if the emotion path had worked.</p>
+<p>The GPU evaluation runs in a second Kaggle notebook that takes the trained adapters and the clips as an uploaded private dataset, checks every clip's hash against the manifest, and runs the script. Running Whisper on the GPU required one more fix: the GPU runtime used by faster-whisper needs version 12 of the CUDA linear-algebra library, which the Kaggle image did not provide. The notebook installs that library into a separate folder and points the runtime to it while reusing PyTorch's own neural-network library, and then checks that both Whisper and PyTorch run correctly on the GPU before evaluating.</p>
+
+<h2>Runtime Agent</h2>
+<h3>Engine and Paired Policy</h3>
+<p>The engine holds the perceiver, the paired policy, and the speaker. For each utterance it runs perception, builds the FusionContext with the agent's question, runs the requested agents, and returns the transcript, emotion, both decisions with their probabilities, and the latency of every stage. The paired policy loads the base model once with the emotion-aware adapter, then loads the baseline adapter into the same model under a second name; selecting an adapter before each call switches both the LoRA weights and the classification head. Before it was used, the paired policy was checked against two separately loaded policies on real test contexts: the probabilities were identical (maximum difference 0.0), and the decisions matched the recorded evaluation.</p>
+<h3>Interview Goals and the Policy's Question</h3>
+<p>A live call is a short guided interview. Each domain has three goals: for a suspicious transaction, whether the customer authorized the held 150,000-rupee transfer, who the recipient is, and whether anyone pressured them; for a welfare check, how the person has been feeling, whether someone helps with shopping and medicines, and whether they feel safe at home. Proceed moves to the next goal, Clarify stays on the current goal, and Escalate ends the call. Because the policy was trained on short agent questions, the coordinator gives it only the question the agent actually asked: the last question of the agent's turn, with the sentence before it when that sentence adds context and is not a greeting or acknowledgement, up to the 20-word limit used in training.</p>
+<h3>Response Writer</h3>
+<p>The response writer produces every agent turn: the opening, acknowledgements with the next question, clarifying questions, the handoff message, and the closing. Its system instruction contains the domain context pack (the persona, the purpose of the call, the situation, what each action means in that domain, safety rules, and style rules for speech), and states that a separate safety policy decides and that the writer never decides. The user message contains the whole conversation so far, a summary of how the caller's voice sounded (for tone only), the decision marked as final, and the task for this turn. The reply is accepted only if it is at most 55 words, asks exactly one question when a question is expected (opening, Proceed with a next goal, Clarify) and none otherwise (Escalate, closing), and does not ask for credentials; otherwise, or if the API call fails or times out, fixed wording is used. Sample replies written by the model are shown in {{chap:09_results}}.</p>
+<h3>Speech Output</h3>
+<p>The speaker loads Kokoro-82M lazily on first use and synthesizes the reply as a 24 kHz WAV, which is returned to the browser in base64 form. If Kokoro is not installed or fails, no audio is returned and the browser speaks the text with its built-in voice.</p>
+
+<h2>Web Backend</h2>
+<p>The FastAPI application loads its settings from a configuration file, creates the database, and starts loading the models in a background thread so the server is available immediately; a health endpoint reports whether the models are loading, ready, or failed. {{tab:endpoints}} lists the endpoints. Researcher passwords are hashed with scrypt and a random salt, and tokens are signed with HMAC-SHA256 and expire after 12 hours; a script creates researcher accounts without echoing the password. The built web client is served by the same server, with a guard against path traversal.</p>
+<table id="endpoints">
+<thead><tr><th>Endpoint</th><th>Access</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td>GET /api/health</td><td>Public</td><td>Model loading state, model names, reply mode, configuration version.</td></tr>
+<tr><td>POST /api/auth/login, GET /api/auth/me</td><td>Public / token</td><td>Researcher login and token check.</td></tr>
+<tr><td>POST /api/calls</td><td>Public</td><td>Start a call: create the session and return the agent's opening as text and audio.</td></tr>
+<tr><td>POST /api/calls/{id}/turns</td><td>Public</td><td>Process one caller utterance: perception, decisions, reply, storage, and escalation.</td></tr>
+<tr><td>POST /api/calls/{id}/end</td><td>Public</td><td>End the call and return its duration and whether it was escalated.</td></tr>
+<tr><td>GET /api/sessions, GET/DELETE /api/sessions/{id}</td><td>Researcher</td><td>List and filter sessions; view or delete one session.</td></tr>
+<tr><td>GET /api/demo/scenarios, GET /api/demo/audio/{clip}</td><td>Researcher</td><td>Stored test pairs with recorded results; clip audio.</td></tr>
+<tr><td>POST /api/demo/run/{clip}</td><td>Researcher</td><td>Run a stored clip through the full pipeline now, both agents, with replies.</td></tr>
+<tr><td>GET /api/results, GET /api/results/export</td><td>Researcher</td><td>Results tables; CSV or JSON export.</td></tr>
+</tbody>
+<caption>REST API endpoints of the web backend</caption>
+</table>
+<p>Where the models run is selected in the configuration. In local mode they run inside the server, which on the development laptop uses a smaller Whisper model to keep turns practical. In remote mode each turn is sent to the GPU worker, an HTTP wrapper around the same engine that checks a shared token; if the worker cannot be reached, the turn is processed locally and the result records which path served it. A deployment definition for a serverless GPU platform is included for FYP-2.</p>
+
+<h2>Web Frontend</h2>
+<p>The web client is a single-page React application with the six screens shown in {{chap:04_srs}}. The call screens implement microphone capture with an audio worklet that delivers blocks of 1,024 samples. Voice activity detection tracks the background noise level while nobody speaks and treats a block as speech when its energy exceeds the larger of 0.012 and 3.5 times the noise level. An utterance starts after three consecutive loud blocks (keeping 300 ms of audio from before the start) and ends after 900 ms of silence; utterances with less than 350 ms of speech are discarded, and an utterance is cut at 20 seconds. The utterance is encoded as a 16-bit WAV in the browser and uploaded; the server resamples it. The microphone is paused while the agent speaks, and the waveform animation follows the microphone level while listening and the playback while the agent speaks. The research screens load scenarios, results, and sessions from the API and fetch clip audio with the login token.</p>
+
+<h2>Test Cases</h2>
+<h3>Automated Test Suite</h3>
+<p>The automated suite contains 177 tests, summarized by file in {{tab:suite}}. All tests pass. The API tests replace the model pipeline with a fake one, so they check call coordination, storage, and authentication in seconds without loading any model.</p>
+<table id="suite">
+<thead><tr><th>Test file</th><th class="n">Tests</th><th>What is verified</th></tr></thead>
+<tbody>
+<tr><td>test_contracts.py</td><td class="n">110</td><td>Contract fields, enumerations, score and probability validation, JSON round trips, scenario labelling rules, CSV validation and error reporting.</td></tr>
+<tr><td>test_dataset.py</td><td class="n">20</td><td>Example counts and labels, deterministic expansion, emotion profiles, family-level splits, duplicate and tier checks, build command.</td></tr>
+<tr><td>test_policy.py</td><td class="n">16</td><td>Prompt format, the baseline never seeing emotion, configuration validation, metrics, paired correctness, McNemar counts.</td></tr>
+<tr><td>test_audio.py</td><td class="n">13</td><td>Audio round trip and resampling, quality flags, label map, SER head loading, context building, clip and voice assignment, WER.</td></tr>
+<tr><td>test_api.py</td><td class="n">17</td><td>Login and access control, call goals, Clarify and Escalate behavior, session storage and filters, deletion, export, tokens, response writer prompt, validation, and fallback.</td></tr>
+<tr><td>test_smoke.py</td><td class="n">1</td><td>Package imports.</td></tr>
+<tr><td><strong>Total</strong></td><td class="n"><strong>177</strong></td><td>All passing.</td></tr>
+</tbody>
+<caption>Automated test suite by file</caption>
+</table>
+<h3>Representative Test Cases</h3>
+<p>{{tab:testcases}} lists representative test cases with their inputs, expected results, and outcomes. Cases TC-16, TC-17, TC-18, and TC-20 were executed with the real models; the others are automated tests.</p>
+<table id="testcases" class="wrap">
+<thead><tr><th>ID</th><th>Test case</th><th>Input</th><th>Expected result</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>TC-01</td><td>Emotion scores must be normalized</td><td>Scores summing to 1.2</td><td>Validation error</td><td>Pass</td></tr>
+<tr><td>TC-02</td><td>Scenario rule: emotional version not less cautious</td><td>calm Escalate, other Proceed</td><td>Row rejected</td><td>Pass</td></tr>
+<tr><td>TC-03</td><td>Scenario rule: insufficient_evidence</td><td>other_action Escalate</td><td>Row rejected (must be Clarify)</td><td>Pass</td></tr>
+<tr><td>TC-04</td><td>Splits keep families together</td><td>Built dataset</td><td>Every family in exactly one split</td><td>Pass</td></tr>
+<tr><td>TC-05</td><td>Deterministic expansion</td><td>Same rows and seed, twice</td><td>Identical datasets</td><td>Pass</td></tr>
+<tr><td>TC-06</td><td>Baseline never sees emotion</td><td>Context with emotion scores</td><td>Baseline prompt has no emotion line and equals the prompt without SER</td><td>Pass</td></tr>
+<tr><td>TC-07</td><td>McNemar counts</td><td>Paired predictions</td><td>Correct discordant counts and p-value</td><td>Pass</td></tr>
+<tr><td>TC-08</td><td>SER head strict loading</td><td>Checkpoint weights</td><td>Head loads; missing weights raise an error</td><td>Pass</td></tr>
+<tr><td>TC-09</td><td>Call: Proceed moves to the next goal</td><td>Fake decision Proceed</td><td>Reply asks goal 2; policy saw only the goal-1 question</td><td>Pass</td></tr>
+<tr><td>TC-10</td><td>Call: Escalate hands off and ends</td><td>Fake decision Escalate</td><td>Escalation event (High urgency), call done, end reports escalated</td><td>Pass</td></tr>
+<tr><td>TC-11</td><td>No speech is ignored</td><td>Empty transcript</td><td>status no_speech; no turn stored</td><td>Pass</td></tr>
+<tr><td>TC-12</td><td>Research screens need login</td><td>No token; wrong password</td><td>401; "Incorrect email or password entered."</td><td>Pass</td></tr>
+<tr><td>TC-13</td><td>Tokens resist tampering and expire</td><td>Altered secret; expired token</td><td>Both rejected</td><td>Pass</td></tr>
+<tr><td>TC-14</td><td>Reply validation</td><td>Clarify reply without a question; Escalate reply with a question; reply asking for a PIN</td><td>All replaced by fixed wording</td><td>Pass</td></tr>
+<tr><td>TC-15</td><td>Response model failure</td><td>API timeout</td><td>Fixed wording with the next question; error recorded</td><td>Pass</td></tr>
+<tr><td>TC-16</td><td>Paired policy equals separate policies</td><td>6 real test contexts</td><td>Identical probabilities and stored decisions</td><td>Pass (difference 0.0)</td></tr>
+<tr><td>TC-17</td><td>Live demo run on CPU</td><td>Clip SH023-fear</td><td>Transcript, Fear reading, both decisions, replies, latencies</td><td>Pass (21 s on CPU)</td></tr>
+<tr><td>TC-18</td><td>Full call on CPU</td><td>Two clips as caller turns</td><td>Decisions, spoken replies, stored session with turns</td><td>Pass (about 15 s per turn)</td></tr>
+<tr><td>TC-19</td><td>Transcript-only fallback context</td><td>Perception without emotion</td><td>Context marks emotion unavailable; policy prompt states "Voice emotion: unavailable"</td><td>Pass</td></tr>
+<tr><td>TC-20</td><td>Clip integrity on the GPU</td><td>84 uploaded clips</td><td>All hashes match the manifest</td><td>Pass</td></tr>
+</tbody>
+<caption>Representative test cases and their results</caption>
+</table>
+<h3>End-to-End Checks</h3>
+<p>The running application was also checked end to end on the development laptop with the real models (Whisper small.en on the CPU): the 42 demo scenarios loaded with their recorded results and clip audio; a live demo run of one clip took 21 seconds, of which perception took 4.6 seconds and each policy about 2 seconds; and a complete call processed two caller turns in about 15 seconds each, with spoken replies and a stored session that the Session Records screen displayed with all turns. The screens were also checked in a browser at desktop width. At the time of writing, live calls had been exercised with recorded clips as the caller's speech; testing with a live microphone is part of the demonstration rehearsal.</p>
+
+<h2>Conclusion</h2>
+<p>This chapter described the implementation of the shared contracts, the dataset tooling, policy training, the perception components, test audio generation and checking, the evaluation harness, the runtime agent with its response writer, and the web backend and frontend. It recorded the engineering problems solved during integration, such as the silently random SER head, the training environment issues, and the GPU library mismatch, and it presented the test suite and test cases that verify the system. {{chap:08_setup}} describes the experimental setup used to obtain the results.</p>

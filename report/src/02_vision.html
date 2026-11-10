@@ -1,0 +1,117 @@
+<!-- chapter: Project Vision &amp; Scope -->
+<p>This chapter establishes the project vision, problem breakdown, goals, project boundaries, and stakeholder context for the Emotion-Aware Voice Agent project. It defines the operational gap being targeted, specifies the software deliverables and constraints, maps the project to UN Sustainable Development Goals, and outlines its potential for future development. A clear definition of in-scope and out-of-scope boundaries keeps execution focused across the software engineering lifecycle.</p>
+
+<h2>Problem Domain Overview</h2>
+<p>The problem domain lies at the intersection of speech-to-text (ASR), speech emotion recognition (SER), parameter-efficient fine-tuning (PEFT) of large language models (LLMs), and low-latency voice interaction. Modern production voice agents are built upon transcript-centric pipelines: incoming audio is transcribed into text, which is then passed to a language model to generate a textual reply before being converted back to speech via text-to-speech (TTS). This pipeline preserves lexical content but can discard delivery cues such as pitch, cadence, tremor, hesitation, and distress. The resulting design challenge is to retain the transcript while also carrying a structured representation of vocal evidence into the decision stage. The project therefore treats speech recognition, acoustic emotion recognition, context fusion, and action selection as connected but separately inspectable stages.</p>
+<p>The system developed in this project is a dual-path voice agent. The caller speaks to the agent from a web browser; each utterance is detected with voice activity detection and sent to the server, where an ASR model (Whisper large-v3) and an SER model (an existing, already fine-tuned wav2vec 2.0-based model) process it in parallel. A fusion step combines the recognized transcript with a four-category emotion probability vector (distress, fear, sarcasm, calm), its confidence, and the agent's preceding question. This fused context feeds a LoRA fine-tuned decision policy, which evaluates the combined lexical and acoustic state to select an explicit operational action (Proceed, Clarify, or Escalate) before any response is generated. A response language model then words the agent's reply for the selected action, and TTS speaks it. An evaluation harness measures action correctness against a transcript-only baseline policy trained in exactly the same way. This arrangement keeps the acoustic path visible for analysis while preserving a comparable text-only configuration.</p>
+
+<h2>Problem Statement</h2>
+<p>Production real-time voice AI models (such as GPT Realtime, Gemini Live, and Qwen Omni) suffer from an Emotional Intelligence Gap: while they possess the capacity to perceive caller acoustic emotion when directly prompted, their live decision-making remains driven almost exclusively by text transcripts. Consequently, identical spoken phrasing delivered under contrasting emotional states (e.g., a calm versus a weeping caller stating "I'm fine") results in identical operational execution. Current prompting strategies fail to reliably enforce emotion-driven decisions, presenting operational and safety risks in high-stakes domains such as fraud verification and welfare checks. The problem is not limited to recognizing an emotion after a call; the relevant question is whether acoustic evidence changes the action selected before a response is generated. A useful design must therefore preserve the transcript, represent the vocal signal, and expose a bounded decision that can be compared with a transcript-only baseline.</p>
+
+<h2>Problem Elaboration</h2>
+<p>The overarching problem is decomposed into three sub-problems. The first concerns information lost during transcription, the second concerns the connection between perception and policy action, and the third concerns the data needed to evaluate that connection. Together, these sub-problems define the technical scope of the dual-path system and explain why its evaluation requires paired speech, explicit actions, and comparison with a transcript-only baseline:</p>
+<ol>
+<li><strong>Acoustic Signal Loss:</strong> ASR discards pitch, cadence, tremor, and hesitation.</li>
+<li><strong>Perception-Action Disconnect:</strong> language models need adaptation to use tone in policy decisions.</li>
+<li><strong>Decision-Annotated Data Gap:</strong> emotion datasets lack paired action labels.</li>
+</ol>
+
+<h2>Goals and Objectives</h2>
+<p>The primary objective of this project is to build and evaluate a dual-path, emotion-aware voice agent and to test whether it closes the perception-action gap in conversational voice AI.</p>
+<h3>Project Goals</h3>
+<ul>
+<li>Preserve acoustic and lexical evidence in parallel.</li>
+<li>Map fused acoustic-text context to discrete actions with fine-tuning.</li>
+<li>Test decision correctness on a validated paired dataset and on paired audio.</li>
+</ul>
+<h3>Specific Measurable Objectives</h3>
+<ul>
+<li><strong>Dual-Path Pipeline Latency:</strong> complete ASR, SER, fusion, and policy within 600 ms per utterance on a reference GPU.</li>
+<li><strong>Dataset:</strong> author and validate paired contrasting-emotion scenarios with decision labels.</li>
+<li><strong>Policy:</strong> exceed the transcript-only baseline by at least 10 percentage points in decision correctness, with McNemar p &lt; 0.05.</li>
+<li><strong>Real-Audio Evaluation:</strong> test the complete pipeline, including ASR and SER, on paired emotional audio clips.</li>
+</ul>
+
+<h2>Project Scope</h2>
+<p>The scope defines the technical and deliverable boundaries for this project.</p>
+<h3>In Scope System Capabilities</h3>
+<ul>
+<li>Browser-based voice capture with voice activity detection; each utterance is uploaded to the server.</li>
+<li>ASR (Whisper) and a pretrained wav2vec 2.0 SER model run in parallel on each utterance.</li>
+<li>Fusion combines the transcript, four-category emotion probabilities, and the preceding agent question.</li>
+<li>A LoRA fine-tuned policy selects Proceed, Clarify, or Escalate; a transcript-only baseline is trained identically for comparison.</li>
+<li>A response language model words the agent's turn for the selected action, and TTS speaks it.</li>
+<li>Escalation emits a structured handoff event for human review.</li>
+<li>The policy is trained on structured contexts built from validated scenario pairs, with simulated emotion evidence.</li>
+<li>Expressive TTS generates paired test clips; an ASR word check and listening review accept them.</li>
+<li>The evaluation harness compares both agents on the held-out test split and on the paired audio clips.</li>
+<li>Web interfaces support calls, side-by-side comparison with results, and session review.</li>
+<li>Scenario domains are limited to welfare checks and suspicious-transaction verification.</li>
+</ul>
+<h3>Project Deliverables</h3>
+<ul>
+<li>A transcript-only baseline agent.</li>
+<li>A functional dual-path voice agent prototype with a browser voice interface.</li>
+<li>A side-by-side demonstration of both agents on stored scenarios.</li>
+<li>A validated paired scenario dataset with decision labels and a set of paired emotional test clips.</li>
+<li>Fine-tuned LoRA adapter weights for the decision policy.</li>
+<li>Evaluation scripts, notebooks, and result files.</li>
+<li>Software documentation, including the SRS, design, and a user guide.</li>
+<li>The written report with failure analysis.</li>
+</ul>
+<h3>Out of Scope System Boundaries</h3>
+<ul>
+<li>Live human handoff, operator dashboard, or call transfer.</li>
+<li>External system integration APIs.</li>
+<li>Production deployment, operational support, and uptime commitments.</li>
+<li>Autonomous high-stakes determinations (escalation means routing for review).</li>
+<li>Training or fine-tuning the SER or ASR models.</li>
+<li>Telephone-network integration.</li>
+<li>Languages other than English.</li>
+<li>Collecting recordings of human callers.</li>
+<li>End-to-end voice-to-voice model fine-tuning.</li>
+</ul>
+
+<h2>Sustainable Development Goal (SDG)</h2>
+<p>This project aligns with three UN Sustainable Development Goals: SDG 3 (Good Health and Well-Being), SDG 9 (Industry, Innovation and Infrastructure), and SDG 16 (Peace, Justice and Strong Institutions). By letting a voice agent take vocal distress into account when choosing its next action, the prototype supports safer welfare check-ins by routing cases to human review (SDG 3). It contributes a reproducible approach and dataset for emotion-aware voice AI (SDG 9), and supports safer suspicious-transaction verification (SDG 16). The system is a research prototype that supports human decision-making and does not diagnose or replace emergency services. {{fig:sdg}} shows the UN Sustainable Development Goals referenced by this project.</p>
+<figure id="sdg"><img class="plain" src="../figures/sdg.png" style="max-height:80mm" alt="UN SDGs"><figcaption>UN Sustainable Development Goals (SDGs)</figcaption></figure>
+
+<h2>Constraints</h2>
+<p>The project design and execution are governed by several technical and operational constraints:</p>
+<ul>
+<li><strong>Dual-Path Pipeline Latency:</strong> ASR, SER, fusion, and policy target 600 ms per utterance.</li>
+<li><strong>Compute:</strong> training and GPU evaluation use free cloud GPUs (an NVIDIA T4 with 16 GB on Kaggle); development uses a laptop without a GPU.</li>
+<li><strong>Language Limitation:</strong> audio and text evaluation use English speech.</li>
+<li><strong>Limited Labelling Capacity:</strong> scenario labels are authored and reviewed by the three-member team.</li>
+<li><strong>Synthetic-to-Real Speech Gap:</strong> test audio is generated by expressive TTS rather than recorded from real callers.</li>
+<li><strong>TTS Expressiveness Dependence:</strong> the emotional delivery of test clips depends on the TTS engine; clips are checked with ASR and by listening.</li>
+<li><strong>Free-Tier Service Limits:</strong> cloud GPU hours and TTS/LLM API quotas are limited.</li>
+</ul>
+
+<h2>Business Opportunity</h2>
+<p>The market for automated conversational AI in call centers, healthcare triage, and financial fraud prevention is growing, and the production systems tested in the literature do not let vocal emotion influence their decisions. Beyond the research scope of this project, the approach could be developed into a decision layer placed between a voice front end and existing contact-center systems, helping route ambiguous or distressed cases to human review. This project delivers a research prototype only; production integration, telephony, and live operator workflows are outside its scope and would need further development and validation.</p>
+
+<h2>Stakeholders Description / User Characteristics</h2>
+<p>Understanding stakeholder needs is essential for designing effective decision policies and interaction workflows.</p>
+<h3>Stakeholders Summary</h3>
+<ul>
+<li><strong>End Users / Callers:</strong> people talking to the agent in welfare or transaction checks.</li>
+<li><strong>Researchers (project team):</strong> members building, labelling, and evaluating the agent.</li>
+<li><strong>Human Reviewers (indirect):</strong> they would receive handoff events; no operator interface exists.</li>
+<li><strong>Academic Evaluation Panel:</strong> faculty assessing performance, design, and method.</li>
+</ul>
+<h3>Key High Level Goals and Problems of Stakeholders</h3>
+<p>{{tab:stakeholders}} summarizes the high-level goals and current pain points of the project stakeholders.</p>
+<table id="stakeholders">
+<thead><tr><th>Stakeholder Role</th><th>Key High-Level Goals</th><th>Current Pain Points / Problems</th></tr></thead>
+<tbody>
+<tr><td>End Users / Callers</td><td>Receive fast, empathetic, and accurate responses; have their case passed to human review when needed.</td><td>Frustration with robotic, tone-deaf systems that ignore vocal distress or sarcasm.</td></tr>
+<tr><td>Researchers</td><td>Build, train, and evaluate the agent reproducibly.</td><td>No dataset pairing emotional speech with decision labels.</td></tr>
+<tr><td>Human Reviewers</td><td>Receive the structured handoff event with relevant context.</td><td>No operator interface or live workflow is implemented.</td></tr>
+<tr><td>Academic Evaluation Panel</td><td>Validate software engineering standards, research novelty, and empirical benchmarking.</td><td>Lack of standardized decision benchmarks for multimodal voice AI.</td></tr>
+</tbody>
+<caption>Key High-Level Goals and Problems of Project Stakeholders</caption>
+</table>
+
+<h2>Conclusion</h2>
+<p>This chapter defined the vision and scope of the Emotion-Aware Voice Agent project. It described the emotional intelligence gap in current real-time voice AI, broke it into three sub-problems, and set measurable objectives, including a 600 ms per-utterance latency target and a decision-correctness improvement of at least 10 percentage points over a transcript-only baseline. The scope was limited to welfare checks and suspicious-transaction verification, with escalation meaning that a case is routed to human review rather than the call being transferred. The chapter also identified the project constraints, its alignment with SDG 3, SDG 9, and SDG 16, its potential for future development, and the stakeholders involved. These boundaries guide the literature review in {{chap:03_literature}}.</p>

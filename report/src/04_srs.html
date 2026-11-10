@@ -1,0 +1,507 @@
+<!-- chapter: Software Requirement Specifications -->
+<p>This chapter covers the main features of the Emotion-Aware Voice Agent and translates the project vision into testable software requirements. It presents the functional and non-functional requirements that the dual-path pipeline, the decision policy, the response layer, the escalation handoff, the dataset construction workflow, and the evaluation harness must satisfy. The requirements describe how audio enters the system, how transcript and acoustic evidence are combined, and how a bounded action is selected before a spoken response is produced. They also define degraded operation when the SER path fails, the records that must be retained for evaluation, and the conditions used to assess latency, correctness, security, and reproducibility. The chapter lists the quality attributes, assumptions, use cases, hardware and software requirements, the interface screens, the database design, and the risk analysis.</p>
+
+<h2>List of Features</h2>
+<p>The main features of our system are as follows:</p>
+<ul>
+<li>Callers hold a turn-based voice conversation with the agent in a web browser; each utterance is detected by voice activity detection and uploaded to the server.</li>
+<li>Whisper transcribes each utterance while a pretrained wav2vec 2.0 SER model estimates its emotion, in parallel.</li>
+<li>Fusion combines the transcript, the four emotion scores and their confidence, and the agent's preceding question.</li>
+<li>A LoRA fine-tuned policy selects Proceed, Clarify, or Escalate; the transcript-only baseline's decision on the same input is logged alongside.</li>
+<li>A response language model words the agent's turn for the selected action, using the domain context, the conversation so far, and safety rules; fixed wording is used if it fails.</li>
+<li>Kokoro text-to-speech speaks the agent's reply.</li>
+<li>Escalate emits an EscalationEvent with the reason, urgency, and permitted context, tells the caller the case is being passed to a human reviewer, and ends the call.</li>
+<li>Each turn stores its transcript, emotion scores, both decisions, and per-stage latency.</li>
+<li>Researchers author scenario pairs; scripts validate them, expand them into structured training examples, and split them by scenario family.</li>
+<li>Researchers fine-tune the emotion-aware and baseline policies with LoRA on a cloud GPU.</li>
+<li>Expressive TTS generates paired test clips; an ASR word check and a listening review accept them.</li>
+<li>Evaluation compares both agents on the held-out test split and on the paired audio clips, with McNemar's test.</li>
+<li>Researchers compare both agents side by side on stored scenarios, from recorded results or by running the pipeline live.</li>
+<li>Researchers review and delete session records and export results as CSV or JSON.</li>
+</ul>
+
+<h2>Functional Requirements</h2>
+<p>The following is the list of functional requirements of our system, which relate to its technical functionalities.</p>
+<ul>
+<li>The caller shall choose a call domain and start a voice session from the browser after granting microphone access.</li>
+<li>The caller shall end a session and view its duration.</li>
+<li>The system shall detect the end of each caller utterance with voice activity detection.</li>
+<li>The system shall transcribe each utterance with ASR.</li>
+<li>SER shall run in parallel with ASR and produce normalized scores for distress, fear, sarcasm, and calm.</li>
+<li>Fusion shall combine the transcript, emotion scores, SER confidence, and the preceding agent question.</li>
+<li>The policy shall select exactly one of Proceed, Clarify, or Escalate.</li>
+<li>Proceed shall acknowledge the answer and move the call to its next goal, or close the call when no goals remain.</li>
+<li>Clarify shall ask one verification question about the same topic.</li>
+<li>Escalate shall create an EscalationEvent, inform the caller of the handoff, and end the call without transferring it.</li>
+<li>The response language model shall word the selected action and shall never change it; replies that do not match the action shall be replaced by fixed wording.</li>
+<li>TTS shall speak the agent's reply.</li>
+<li>SER failure shall trigger a logged transcript-only decision.</li>
+<li>Researchers shall log in and out.</li>
+<li>Each turn shall record its transcript, emotion scores, action, baseline action, and stage latencies.</li>
+<li>Researchers shall validate scenario files and build a versioned, split dataset from them.</li>
+<li>Researchers shall fine-tune and save LoRA adapter weights for both policies.</li>
+<li>Researchers shall generate paired TTS test clips and check them with ASR.</li>
+<li>Researchers shall run the side-by-side demo on stored scenarios.</li>
+<li>Evaluation shall compare both agents on the held-out test split and on paired audio.</li>
+<li>Evaluation shall report accuracy, macro-F1, paired correctness, per-class recall, and McNemar's test.</li>
+<li>The system shall report each stage's latency and the combined decision latency.</li>
+<li>Researchers shall export results as CSV or JSON.</li>
+<li>Researchers shall be able to delete stored sessions.</li>
+</ul>
+
+<h2>Quality Attributes</h2>
+<h3>Usability</h3>
+<p>The caller interface requires no training. A caller opens the web page, chooses the call type, allows microphone access, and starts speaking; the screen shows whether the agent is listening, speaking, or has escalated, and an end-call button closes the session. Researchers use two screens that present evidence in plain language: the Demo and Results screen shows, for each voice, what the emotion model heard and whether each agent's decision was correct, and the Session Records screen shows every live call as a conversation with the emotion reading and decision of each caller turn. Both screens draw on the same records used by the evaluation scripts, so reviewing a result does not depend on a separate interpretation.</p>
+<h3>Reliability</h3>
+<p>The system must behave consistently in safety-critical conversations. The same utterance under the same configuration leads to the same action, because the policy is deterministic at inference. If the SER model fails or times out, the system degrades to a transcript-only decision instead of dropping the call, and the turn is flagged as degraded. If the response language model is unavailable or produces a reply that does not match the action, fixed fallback wording is spoken, so the call never goes silent. If a remote GPU worker is configured but unreachable, the turn is processed locally. Degraded behavior is always recorded so that it remains visible in later analysis.</p>
+<h3>Performance</h3>
+<p>Natural conversation requires low latency. The system targets completion of dual-path perception, context fusion, and the policy decision within 600 ms per utterance on a reference GPU. ASR and SER run in parallel rather than in sequence, and the evaluation harness records both stage-level and combined latency so that the target can be verified rather than assumed. Writing and speaking the reply happen after the decision and are measured separately. On a CPU-only laptop the system remains functional but is not expected to meet the target.</p>
+<h3>Security and Privacy</h3>
+<p>Caller speech can contain sensitive personal information. The system does not store caller audio; it keeps only a SHA-256 hash of each utterance together with the transcript and decision evidence. Researcher access to the Demo and Session Records screens requires a login; passwords are stored only as salted scrypt hashes, and sessions use signed, expiring tokens. Researchers can delete stored sessions. API keys and secrets are kept in a local environment file that is excluded from version control, and requests to a remote GPU worker carry a shared secret token over HTTPS.</p>
+<h3>Scalability</h3>
+<p>The perception and policy models are wrapped in one engine that can run inside the web server or on a separate GPU worker, so the heavy computation can be moved or scaled without changing the web application. New emotion categories or actions are introduced through the label map, the dataset contracts, and a retrained adapter rather than through a redesign. The requirement is limited to this modularity; the prototype does not claim a production scaling plan.</p>
+<h3>Maintainability</h3>
+<p>A modular design keeps the pipeline stages behind clear interfaces. The ASR engine, SER model, TTS engine, response language model, and policy adapters can each be replaced independently. Model identifiers, label maps, training settings, and application settings are kept in versioned configuration files, and dataset builds record input and output hashes, so experiments can be traced and reproduced. Automated tests cover the contracts, dataset tooling, policy formatting and metrics, audio utilities, and the web API.</p>
+<h3>Compatibility</h3>
+<p>The system is built on widely used open components: Hugging Face model formats for the SER and policy models, PEFT LoRA adapters, the faster-whisper ASR runtime, a REST API with JSON payloads, and a browser front end that uses standard Web Audio features. Any modern Chromium-based or Firefox browser with a microphone can act as the caller client.</p>
+
+<h2>Non-Functional Requirements</h2>
+<p>The non-functional requirements of our system are discussed in this section:</p>
+<ul>
+<li>Dual-path perception, fusion, and the policy decision shall target 600 ms per utterance on a reference GPU.</li>
+<li>Policy correctness shall exceed the baseline by 10 points, with McNemar p &lt; 0.05.</li>
+<li>Training and GPU evaluation shall fit a single 16 GB GPU; the application shall also run, more slowly, on a CPU-only laptop.</li>
+<li>At least 90% of runs shall complete without an unhandled failure.</li>
+<li>SER failure shall trigger and log the transcript-only fallback.</li>
+<li>Caller audio shall not be stored; only its hash is kept.</li>
+<li>Authentication shall restrict researcher access.</li>
+<li>Researchers shall be able to delete stored sessions.</li>
+<li>ASR, SER, TTS, response-model, and policy components shall be replaceable.</li>
+<li>Datasets, adapter weights, configurations, and random seeds shall be versioned.</li>
+<li>Model versions and the emotion label map shall use versioned configuration.</li>
+<li>Configuration changes shall be traceable in version control.</li>
+<li>The system shall process English speech only.</li>
+</ul>
+
+<h2>Assumptions</h2>
+<p>In the process of designing the system, a number of assumptions were made. The most important ones are as follows:</p>
+<ul>
+<li>Callers and researchers have internet access and a browser with a microphone.</li>
+<li>All speech is in English.</li>
+<li>Open ASR, SER, and language model weights are available for download.</li>
+<li>A free cloud GPU is available for training and GPU evaluation.</li>
+<li>Expressive TTS can produce contrasting emotional deliveries of the same sentence.</li>
+<li>Synthetic emotional speech is a reasonable first approximation of real emotional speech for testing.</li>
+<li>A hosted language model API is available for wording replies; fixed wording is used otherwise.</li>
+<li>Proceed, Clarify, and Escalate cover the target actions.</li>
+<li>The system supports human decisions and does not replace services.</li>
+<li>Telephone-network integration remains out of scope.</li>
+</ul>
+
+<h2>Use Cases</h2>
+<p>This section describes the key usage scenarios of the Emotion-Aware Voice Agent. The system allows callers to talk to a voice agent that reads both the words and the vocal emotion of the caller. It gives researchers tools to review sessions, run the side-by-side demo, and run the dataset, clip generation, fine-tuning, and evaluation workflows. {{tab:uc-start}} to {{tab:uc-eval}} document the caller, researcher, and evaluation use cases.</p>
+
+<table id="uc-start" class="uc">
+<tbody>
+<tr><td>Name</td><td>Start Voice Session</td></tr>
+<tr><td>Actors</td><td>Caller</td></tr>
+<tr><td>Summary</td><td>The caller connects to the voice agent from the web client and the agent greets the caller and asks its first question.</td></tr>
+<tr><td>Pre-Conditions</td><td>The caller has a browser and a microphone. The application server is running.</td></tr>
+<tr><td>Post-Conditions</td><td>A session record is created, the agent's opening is spoken, and the browser is listening for the caller.</td></tr>
+<tr><td>Special Requirements</td><td>Caller audio is not stored.</td></tr>
+<tr><td colspan="2" class="flowhead">Basic Flow</td></tr>
+<tr class="f fh"><td>Actor Action</td><td>System Response</td></tr>
+<tr class="f"><td>1. The caller opens the voice agent web page and selects the call type.</td><td>2. The system displays the interface with a "Start Call" button.</td></tr>
+<tr class="f"><td>3. The caller clicks "Start Call".</td><td>4. The system requests microphone permission from the browser.</td></tr>
+<tr class="f"><td>5. The caller grants microphone permission.</td><td>6. The system creates a session record and generates the agent's opening (greeting and first question).</td></tr>
+<tr class="f"><td>7. The caller waits for the agent.</td><td>8. The agent's opening is spoken through TTS and the system begins listening.</td></tr>
+<tr><td colspan="2" class="flowhead">Alternative Flow</td></tr>
+<tr class="f"><td>5-A. The caller denies microphone permission.</td><td>6-A. The system shows: "Microphone access is required to start a session."</td></tr>
+<tr class="f"><td>5-B. The server cannot be reached.</td><td>6-B. The system shows: "Unable to connect. Please try again." No session is created.</td></tr>
+</tbody>
+<caption>Start Voice Session Use Case</caption>
+</table>
+
+<table id="uc-process" class="uc">
+<tbody>
+<tr><td>Name</td><td>Process Caller Utterance</td></tr>
+<tr><td>Actors</td><td>Caller</td></tr>
+<tr><td>Summary</td><td>The system analyzes each caller utterance through the ASR and SER paths in parallel, fuses the results, and selects one action.</td></tr>
+<tr><td>Pre-Conditions</td><td>A voice session is active.</td></tr>
+<tr><td>Post-Conditions</td><td>One action is selected for the utterance and the turn is logged with its transcript, emotion scores, action, baseline action, and stage latencies.</td></tr>
+<tr><td>Special Requirements</td><td>ASR, SER, fusion, and the policy decision target completion within 600 ms on a reference GPU.</td></tr>
+<tr><td colspan="2" class="flowhead">Basic Flow</td></tr>
+<tr class="f fh"><td>Actor Action</td><td>System Response</td></tr>
+<tr class="f"><td>1. The caller speaks an utterance and pauses.</td><td>2. The browser detects the end of the utterance with voice activity detection and uploads it.</td></tr>
+<tr class="f"><td>3. The caller waits for the agent.</td><td>4. The system sends the utterance in parallel to the ASR engine and the SER model and obtains the transcript and the emotion scores.</td></tr>
+<tr class="f"><td>5. The caller waits for the agent.</td><td>6. The system combines the transcript, the emotion scores, and the preceding agent question into a structured context.</td></tr>
+<tr class="f"><td>7. The caller waits for the agent.</td><td>8. The decision policy selects exactly one action: Proceed, Clarify, or Escalate. The baseline's decision is recorded alongside.</td></tr>
+<tr class="f"><td>9. The caller listens to the agent.</td><td>10. The system executes the selected action, plays the spoken reply, and logs the turn.</td></tr>
+<tr><td colspan="2" class="flowhead">Alternative Flow</td></tr>
+<tr class="f"><td>3-A. The audio contains no recognizable speech.</td><td>4-A. The system discards the segment and continues listening without selecting an action.</td></tr>
+<tr class="f"><td>3-B. The SER model fails or exceeds its time limit.</td><td>4-B. The system continues with a transcript-only decision, flags the turn as degraded, and records the failure.</td></tr>
+</tbody>
+<caption>Process Caller Utterance Use Case</caption>
+</table>
+
+<table id="uc-execute" class="uc">
+<tbody>
+<tr><td>Name</td><td>Execute Selected Action</td></tr>
+<tr><td>Actors</td><td>Caller</td></tr>
+<tr><td>Summary</td><td>The agent responds according to the action chosen by the decision policy. The basic flow describes Proceed; the alternative flows describe Clarify and Escalate.</td></tr>
+<tr><td>Pre-Conditions</td><td>The decision policy has selected an action for the current utterance.</td></tr>
+<tr><td>Post-Conditions</td><td>A reply consistent with the action is spoken and the call state is updated. For Escalate, an EscalationEvent is stored and the call ends.</td></tr>
+<tr><td>Special Requirements</td><td>The reply must be consistent with the selected action; the response model may not change the action.</td></tr>
+<tr><td colspan="2" class="flowhead">Basic Flow</td></tr>
+<tr class="f fh"><td>Actor Action</td><td>System Response</td></tr>
+<tr class="f"><td>1. The caller waits for the agent's reply.</td><td>2. The system receives the action Proceed and the response model writes a turn that acknowledges the answer and asks about the call's next goal.</td></tr>
+<tr class="f"><td>3. The caller listens to the reply.</td><td>4. The system checks the reply, speaks it through TTS, and updates the call state.</td></tr>
+<tr class="f"><td>5. The caller speaks the next utterance.</td><td>6. The system resumes listening and processes the new utterance.</td></tr>
+<tr><td colspan="2" class="flowhead">Alternative Flow</td></tr>
+<tr class="f"><td>1-A. The selected action is Clarify.</td><td>2-A. The response model writes exactly one follow-up question that verifies the caller's answer on the same topic; the call does not move on.</td></tr>
+<tr class="f"><td>1-B. The selected action is Escalate.</td><td>2-B. The system tells the caller that the case is being passed to a human reviewer, emits an EscalationEvent with the reason, urgency, and permitted context, and ends the call. No live transfer is performed.</td></tr>
+<tr class="f"><td>1-C. Proceed is selected and no goals remain.</td><td>2-C. The agent thanks the caller and closes the call.</td></tr>
+<tr class="f"><td>2-D. The response model fails or its reply does not match the action.</td><td>4-D. Fixed fallback wording for the action is spoken instead.</td></tr>
+</tbody>
+<caption>Execute Selected Action Use Case</caption>
+</table>
+
+<table id="uc-end" class="uc">
+<tbody>
+<tr><td>Name</td><td>End Voice Session</td></tr>
+<tr><td>Actors</td><td>Caller</td></tr>
+<tr><td>Summary</td><td>The caller ends the call, and the system stores the session's end time and shows the call duration.</td></tr>
+<tr><td>Pre-Conditions</td><td>A voice session is active.</td></tr>
+<tr><td>Post-Conditions</td><td>The session is marked completed with its end time, and the Call Ended screen is displayed.</td></tr>
+<tr><td>Special Requirements</td><td>The session record must be stored before the call duration is shown.</td></tr>
+<tr><td colspan="2" class="flowhead">Basic Flow</td></tr>
+<tr class="f fh"><td>Actor Action</td><td>System Response</td></tr>
+<tr class="f"><td>1. The caller clicks "End call".</td><td>2. The system stops listening and any playback.</td></tr>
+<tr class="f"><td>3. The caller waits for the system.</td><td>4. The system stores the session's end time and computes the duration.</td></tr>
+<tr class="f"><td>5. The caller views the Call Ended screen.</td><td>6. The system displays the duration and, if the call was escalated, that it was passed to a human reviewer.</td></tr>
+<tr><td colspan="2" class="flowhead">Alternative Flow</td></tr>
+<tr class="f"><td>1-A. The agent escalates, or completes all goals.</td><td>2-A. The system ends the call automatically after the agent's last reply has been spoken.</td></tr>
+</tbody>
+<caption>End Voice Session Use Case</caption>
+</table>
+
+<table id="uc-login" class="uc">
+<tbody>
+<tr><td>Name</td><td>Staff Login</td></tr>
+<tr><td>Actors</td><td>Researcher</td></tr>
+<tr><td>Summary</td><td>The researcher logs in with a registered email and password to access the research screens.</td></tr>
+<tr><td>Pre-Conditions</td><td>The researcher has an account, created with the account script.</td></tr>
+<tr><td>Post-Conditions</td><td>The researcher holds a signed session token and is redirected to the research screens.</td></tr>
+<tr><td>Special Requirements</td><td>The Demo and Session Records screens are accessible only after authentication.</td></tr>
+<tr><td colspan="2" class="flowhead">Basic Flow</td></tr>
+<tr class="f fh"><td>Actor Action</td><td>System Response</td></tr>
+<tr class="f"><td>1. The researcher opens the login page.</td><td>2. The system displays the form asking for email and password.</td></tr>
+<tr class="f"><td>3. The researcher enters the email and password and clicks "Sign in".</td><td>4. The system verifies the credentials and issues a signed token.</td></tr>
+<tr class="f"><td>5. The researcher waits.</td><td>6. The system redirects the researcher to the research screens.</td></tr>
+<tr><td colspan="2" class="flowhead">Alternative Flow</td></tr>
+<tr class="f"><td>3-A. The researcher enters an invalid email or password.</td><td>4-A. The system shows: "Incorrect email or password entered."</td></tr>
+</tbody>
+<caption>Staff Login Use Case</caption>
+</table>
+
+<table id="uc-review" class="uc">
+<tbody>
+<tr><td>Name</td><td>Review Logged Sessions</td></tr>
+<tr><td>Actors</td><td>Researcher</td></tr>
+<tr><td>Summary</td><td>The researcher reviews completed calls with their transcripts, emotion readings, decisions, baseline comparisons, handoff events, and per-stage latencies.</td></tr>
+<tr><td>Pre-Conditions</td><td>The researcher is logged in.</td></tr>
+<tr><td>Post-Conditions</td><td>The requested session data is displayed, or a session is deleted.</td></tr>
+<tr><td>Special Requirements</td><td>Access to session data is restricted to authenticated researchers.</td></tr>
+<tr><td colspan="2" class="flowhead">Basic Flow</td></tr>
+<tr class="f fh"><td>Actor Action</td><td>System Response</td></tr>
+<tr class="f"><td>1. The researcher opens "Session Records".</td><td>2. The system lists the stored calls.</td></tr>
+<tr class="f"><td>3. The researcher applies filters (date range, decision, main emotion, degraded turns).</td><td>4. The system displays the matching calls.</td></tr>
+<tr class="f"><td>5. The researcher selects a call.</td><td>6. The system shows its summary, any handoff event, and the conversation with each caller turn's emotion reading, decision, baseline decision, and latencies.</td></tr>
+<tr><td colspan="2" class="flowhead">Alternative Flow</td></tr>
+<tr class="f"><td>3-A. No calls match or none exist.</td><td>4-A. The system shows "No calls match these filters" or "No calls yet".</td></tr>
+<tr class="f"><td>5-A. The researcher deletes the call.</td><td>6-A. After confirmation, the system permanently deletes the session, its turns, and its handoff events.</td></tr>
+</tbody>
+<caption>Review Logged Sessions Use Case</caption>
+</table>
+
+<table id="uc-demo" class="uc">
+<tbody>
+<tr><td>Name</td><td>Run Side-by-Side Demo</td></tr>
+<tr><td>Actors</td><td>Researcher</td></tr>
+<tr><td>Summary</td><td>The researcher selects a stored scenario, plays its calm and emotional clips, and views both agents' decisions next to the results table.</td></tr>
+<tr><td>Pre-Conditions</td><td>The researcher is logged in. Stored scenarios with paired clips and the trained adapters are available.</td></tr>
+<tr><td>Post-Conditions</td><td>The decisions of both agents for both clips are displayed, with whether each matches the expected action.</td></tr>
+<tr><td>Special Requirements</td><td>Both agents must receive identical input.</td></tr>
+<tr><td colspan="2" class="flowhead">Basic Flow</td></tr>
+<tr class="f fh"><td>Actor Action</td><td>System Response</td></tr>
+<tr class="f"><td>1. The researcher opens "Demo and Results".</td><td>2. The system lists the stored scenarios by domain and shows the overall results.</td></tr>
+<tr class="f"><td>3. The researcher selects a scenario.</td><td>4. The system shows the agent's question, the caller's sentence, both clips, and the recorded decisions of both agents.</td></tr>
+<tr class="f"><td>5. The researcher plays the clips and clicks "Run live now".</td><td>6. The system runs both clips through ASR, SER, and both policies, and displays the new decisions, confidences, replies, and latencies.</td></tr>
+<tr><td colspan="2" class="flowhead">Alternative Flow</td></tr>
+<tr class="f"><td>1-A. No stored scenarios exist.</td><td>2-A. The system shows: "No stored scenarios available."</td></tr>
+<tr class="f"><td>5-A. The live run fails on a clip.</td><td>6-A. The system shows "Demo run failed." for that clip.</td></tr>
+</tbody>
+<caption>Run Side-by-Side Demo Use Case</caption>
+</table>
+
+<table id="uc-dataset" class="uc">
+<tbody>
+<tr><td>Name</td><td>Build Paired Scenario Dataset</td></tr>
+<tr><td>Actors</td><td>Researcher</td></tr>
+<tr><td>Summary</td><td>The researcher validates authored scenario files and builds the versioned, split training dataset from them.</td></tr>
+<tr><td>Pre-Conditions</td><td>Scenario CSV files with the required columns exist.</td></tr>
+<tr><td>Post-Conditions</td><td>A dataset file of structured examples and a manifest with counts, settings, and file hashes are written.</td></tr>
+<tr><td>Special Requirements</td><td>Both versions of a pair keep identical wording; a scenario family stays in one split.</td></tr>
+<tr><td colspan="2" class="flowhead">Basic Flow</td></tr>
+<tr class="f fh"><td>Actor Action</td><td>System Response</td></tr>
+<tr class="f"><td>1. The researcher runs the validation script on a scenario file.</td><td>2. The system checks every row against the field and labelling rules and reports the counts per rationale code.</td></tr>
+<tr class="f"><td>3. The researcher runs the build script on the scenario folder.</td><td>4. The system assigns scenario families to splits, expands each pair into structured examples, and writes the dataset and its manifest.</td></tr>
+<tr><td colspan="2" class="flowhead">Alternative Flow</td></tr>
+<tr class="f"><td>1-A. A row breaks a rule (for example, a calm action less cautious than allowed).</td><td>2-A. The system reports the line and rule; the build refuses to run until the file is fixed.</td></tr>
+</tbody>
+<caption>Build Paired Scenario Dataset Use Case</caption>
+</table>
+
+<table id="uc-clips" class="uc">
+<tbody>
+<tr><td>Name</td><td>Generate and Check Test Clips</td></tr>
+<tr><td>Actors</td><td>Researcher</td></tr>
+<tr><td>Summary</td><td>The researcher generates a calm and an emotional audio clip of each test-split pair with expressive TTS and checks them before evaluation.</td></tr>
+<tr><td>Pre-Conditions</td><td>The dataset is built and a TTS API key is configured.</td></tr>
+<tr><td>Post-Conditions</td><td>Accepted clips and a manifest (voice, tone, gold action, file hash) are stored; a listening sheet records the checks.</td></tr>
+<tr><td>Special Requirements</td><td>Both clips of a pair use identical words and the same voice. Clips are never accepted or rejected based on the SER model's output.</td></tr>
+<tr><td colspan="2" class="flowhead">Basic Flow</td></tr>
+<tr class="f fh"><td>Actor Action</td><td>System Response</td></tr>
+<tr class="f"><td>1. The researcher runs the generation script.</td><td>2. The system synthesizes each missing clip with the tone in the TTS style field and saves the clip and manifest after each one.</td></tr>
+<tr class="f"><td>3. The researcher runs the check script.</td><td>4. The system transcribes every clip with ASR, flags word differences, clipping, and very short clips, and writes a listening sheet.</td></tr>
+<tr class="f"><td>5. The researcher listens to flagged clips.</td><td>6. Clips with wrong words are deleted and regenerated; correct clips are kept.</td></tr>
+<tr><td colspan="2" class="flowhead">Alternative Flow</td></tr>
+<tr class="f"><td>1-A. The TTS daily quota is reached.</td><td>2-A. The system stops cleanly; finished clips are kept and the next run continues from the missing ones.</td></tr>
+</tbody>
+<caption>Generate and Check Test Clips Use Case</caption>
+</table>
+
+<table id="uc-train" class="uc">
+<tbody>
+<tr><td>Name</td><td>Fine-Tune Decision Policy</td></tr>
+<tr><td>Actors</td><td>Researcher</td></tr>
+<tr><td>Summary</td><td>The researcher runs the training notebook to fine-tune the emotion-aware policy and the transcript-only baseline with LoRA and saves the adapter weights.</td></tr>
+<tr><td>Pre-Conditions</td><td>The dataset with assigned splits and the two training configuration files exist.</td></tr>
+<tr><td>Post-Conditions</td><td>For each policy, the best adapter, its configuration, the validation and test predictions, and a training summary are saved.</td></tr>
+<tr><td>Special Requirements</td><td>The checkpoint is selected on the validation split only; the test split is predicted once, after training.</td></tr>
+<tr><td colspan="2" class="flowhead">Basic Flow</td></tr>
+<tr class="f fh"><td>Actor Action</td><td>System Response</td></tr>
+<tr class="f"><td>1. The researcher starts the training notebook on a cloud GPU.</td><td>2. The system builds the dataset and trains each policy for the configured epochs, evaluating validation macro-F1 after every epoch.</td></tr>
+<tr class="f"><td>3. The researcher waits for training to finish.</td><td>4. The system keeps the best epoch, predicts the validation and test splits, measures latency, and packages the results.</td></tr>
+<tr><td colspan="2" class="flowhead">Alternative Flow</td></tr>
+<tr class="f"><td>1-A. The configuration contains an unknown or invalid setting.</td><td>2-A. The system rejects the configuration before training starts.</td></tr>
+<tr class="f"><td>3-A. GPU memory is exhausted.</td><td>4-A. The run stops; the batch size is reduced and gradient accumulation keeps the effective batch size.</td></tr>
+</tbody>
+<caption>Fine-Tune Decision Policy Use Case</caption>
+</table>
+
+<table id="uc-eval" class="uc">
+<tbody>
+<tr><td>Name</td><td>Run Evaluation Benchmark</td></tr>
+<tr><td>Actors</td><td>Researcher</td></tr>
+<tr><td>Summary</td><td>The researcher compares the emotion-aware agent with the transcript-only baseline on the held-out test split and on the paired audio clips.</td></tr>
+<tr><td>Pre-Conditions</td><td>The frozen adapters, the dataset, and the checked test clips are available.</td></tr>
+<tr><td>Post-Conditions</td><td>Agent comparison metrics, ASR and SER measurements, and latency results are stored in result files.</td></tr>
+<tr><td>Special Requirements</td><td>Both agents are evaluated on identical inputs; the test split is evaluated after the policies are frozen.</td></tr>
+<tr><td colspan="2" class="flowhead">Basic Flow</td></tr>
+<tr class="f fh"><td>Actor Action</td><td>System Response</td></tr>
+<tr class="f"><td>1. The researcher runs the comparison and analysis scripts.</td><td>2. The system computes accuracy, macro-F1, paired correctness, per-class results, McNemar's test, breakdowns, and a bootstrap confidence interval.</td></tr>
+<tr class="f"><td>3. The researcher runs the real-audio evaluation on a GPU.</td><td>4. The system passes every clip through ASR, SER, and both policies, and reports decision metrics, word error rate, SER tone accuracy, and per-stage and per-turn latency.</td></tr>
+<tr><td colspan="2" class="flowhead">Alternative Flow</td></tr>
+<tr class="f"><td>3-A. The SER model fails on every clip.</td><td>4-A. The system stops instead of reporting emotion-free results.</td></tr>
+</tbody>
+<caption>Run Evaluation Benchmark Use Case</caption>
+</table>
+
+<h2>Hardware and Software Requirements</h2>
+<p>This section lists the hardware and software required to develop, train, and run the Emotion-Aware Voice Agent.</p>
+<h3>Hardware Requirements</h3>
+<ul>
+<li>An NVIDIA GPU with at least 16 GB of memory for training and real-time inference (a T4 on Kaggle was used).</li>
+<li>A development computer with at least 16 GB of RAM; it runs the full application on the CPU, at roughly 15 seconds per turn.</li>
+<li>About 20 GB of storage for model weights, the dataset, test clips, and results.</li>
+<li>A microphone and headset for live-call testing.</li>
+<li>An internet connection for model downloads, the cloud GPU, and the hosted language model and TTS APIs.</li>
+</ul>
+<h3>Software Requirements</h3>
+<ul>
+<li><strong>Python 3.11+:</strong> backend, inference, fine-tuning, data, and evaluation.</li>
+<li><strong>PyTorch and Transformers:</strong> SER and policy-model execution.</li>
+<li><strong>PEFT:</strong> LoRA fine-tuning and adapter loading.</li>
+<li><strong>faster-whisper:</strong> speech-to-text with Whisper large-v3.</li>
+<li><strong>librosa and soundfile:</strong> audio loading, resampling, and quality checks.</li>
+<li><strong>Pydantic:</strong> versioned data contracts and validation.</li>
+<li><strong>FastAPI and Uvicorn:</strong> REST API and web server.</li>
+<li><strong>SQLite:</strong> sessions, turns, escalation events, and researcher accounts.</li>
+<li><strong>React (Vite):</strong> web client for callers and researchers.</li>
+<li><strong>Kokoro-82M:</strong> open TTS model for the agent's replies.</li>
+<li><strong>Gemini API:</strong> expressive TTS for generating test clips, and a text model for wording replies.</li>
+<li><strong>scikit-learn, SciPy, and NumPy:</strong> metrics and statistical tests.</li>
+<li><strong>Kaggle Notebooks:</strong> GPU training and GPU evaluation.</li>
+<li><strong>pytest and Ruff:</strong> automated tests, linting, and formatting.</li>
+<li><strong>Git and GitHub:</strong> version control and collaboration.</li>
+<li><strong>Visual Studio Code:</strong> code writing, testing, and debugging.</li>
+</ul>
+
+<h2>Graphical User Interface (GUI)</h2>
+<p>The web application has six screens: three for callers and three for researchers. {{fig:ui-start}} to {{fig:ui-sessions}} show the implemented screens of the prototype.</p>
+<figure id="ui-start"><img src="../figures/ui_start.png" alt="Start call screen"><figcaption>Voice Call Initiation Interface: the caller chooses the call type and starts the call</figcaption></figure>
+<figure id="ui-call"><img src="../figures/ui_call.png" alt="Active call screen"><figcaption>Active Voice Session: the step indicator shows Listening, Agent speaking, or Escalated; the agent's opening was written by the response model</figcaption></figure>
+<figure id="ui-ended"><img src="../figures/ui_ended.png" alt="Call ended screen"><figcaption>Call Termination and Session Summary Screen</figcaption></figure>
+<figure id="ui-login"><img src="../figures/ui_login.png" alt="Login screen"><figcaption>Researcher Authentication and Login Interface</figcaption></figure>
+<figure id="ui-demo"><img src="../figures/ui_demo.png" alt="Demo and results screen"><figcaption>Side-by-Side Demo and Results Screen, after a live run of scenario WM038 (timings from the CPU development laptop)</figcaption></figure>
+<figure id="ui-sessions"><img src="../figures/ui_sessions.png" alt="Session records screen"><figcaption>Session Records Screen showing an escalated welfare-check call (timings from the CPU development laptop)</figcaption></figure>
+
+<h2>Database Design</h2>
+<p>This section describes how the data of the system is structured, stored, and managed. Runtime records (sessions, turns, decisions, replies, escalation events) and researcher accounts are kept in a single SQLite database file. SQLite was chosen because the prototype runs as one server process: it needs no separate database server, it is part of the Python standard library, and the whole database is one file that can be backed up or deleted. Research data is deliberately kept outside the database, in versioned files with recorded hashes: the authored scenario files, the built dataset and its manifest, the trained run folders, the test-clip manifest, and the evaluation result files. This keeps the database small and focused on the live system, while every experimental result remains traceable to the exact data, adapter, and configuration that produced it.</p>
+
+<h3>ER Diagram</h3>
+<p>{{fig:erd}} shows the four entities of the runtime database and their relationships. A voice session contains zero or more turns, which alternate between the agent and the caller. A caller turn may raise at most one escalation event, and each escalation event belongs to one session. Researchers are stored independently because callers have no accounts and calls are not owned by a researcher. Three design decisions follow from the scope of the project. First, callers have no accounts, so a session stores only whether consent was given. Second, there are no operator tables, because escalation produces a structured handoff event and not a live transfer. Third, decisions, emotion scores, and latencies are stored on the caller turn that produced them, with the evidence of both agents kept together, so a session can be reviewed without joins across many tables.</p>
+<figure id="erd">
+<svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" font-family="Times New Roman, serif" font-size="12">
+  <defs><style>.box{fill:#fff;stroke:#222;stroke-width:1.2}.hd{fill:#ececea;stroke:#222;stroke-width:1.2}.ln{stroke:#222;stroke-width:1.2;fill:none}.t{font-weight:bold;font-size:13px}</style></defs>
+  <!-- sessions -->
+  <rect class="hd" x="20" y="20" width="200" height="24"/><text class="t" x="120" y="37" text-anchor="middle">sessions</text>
+  <rect class="box" x="20" y="44" width="200" height="190"/>
+  <text x="28" y="62"><tspan font-weight="bold">PK</tspan> id (UUID text)</text>
+  <text x="28" y="80">number (unique, S-0001)</text>
+  <text x="28" y="98">domain</text><text x="28" y="116">session_type</text>
+  <text x="28" y="134">started_at, ended_at</text><text x="28" y="152">status</text>
+  <text x="28" y="170">consent</text><text x="28" y="188">config_version, pipeline</text>
+  <text x="28" y="206">step, last_question</text><text x="28" y="224">escalated</text>
+  <!-- turns -->
+  <rect class="hd" x="290" y="20" width="200" height="24"/><text class="t" x="390" y="37" text-anchor="middle">turns</text>
+  <rect class="box" x="290" y="44" width="200" height="262"/>
+  <text x="298" y="62"><tspan font-weight="bold">PK</tspan> id</text>
+  <text x="298" y="80"><tspan font-weight="bold">FK</tspan> session_id</text>
+  <text x="298" y="98">turn_index, role</text><text x="298" y="116">offset_ms, text</text>
+  <text x="298" y="134">action, baseline_action</text><text x="298" y="152">decision (JSON)</text>
+  <text x="298" y="170">emotion (JSON)</text><text x="298" y="188">top_tone, ser_confidence</text>
+  <text x="298" y="206">degraded, ser_error</text><text x="298" y="224">latency (JSON)</text>
+  <text x="298" y="242">audio_hash</text><text x="298" y="260">reply_source</text>
+  <!-- escalations -->
+  <rect class="hd" x="550" y="20" width="190" height="24"/><text class="t" x="645" y="37" text-anchor="middle">escalations</text>
+  <rect class="box" x="550" y="44" width="190" height="154"/>
+  <text x="558" y="62"><tspan font-weight="bold">PK</tspan> id</text>
+  <text x="558" y="80"><tspan font-weight="bold">FK</tspan> session_id</text>
+  <text x="558" y="98"><tspan font-weight="bold">FK</tspan> turn_id</text>
+  <text x="558" y="116">reason, urgency</text><text x="558" y="134">status</text>
+  <text x="558" y="152">context (JSON)</text><text x="558" y="170">created_at</text>
+  <!-- researchers -->
+  <rect class="hd" x="550" y="226" width="190" height="24"/><text class="t" x="645" y="243" text-anchor="middle">researchers</text>
+  <rect class="box" x="550" y="250" width="190" height="72"/>
+  <text x="558" y="268"><tspan font-weight="bold">PK</tspan> id</text><text x="558" y="286">email (unique)</text>
+  <text x="558" y="304">password_hash, created_at</text>
+  <!-- sessions 1 -- 0..* turns -->
+  <path class="ln" d="M220 90 H290"/><path class="ln" d="M228 84 V96 M232 84 V96"/>
+  <path class="ln" d="M290 90 L280 82 M290 90 L280 98"/><circle cx="272" cy="90" r="4" fill="#fff" stroke="#222"/>
+  <text x="236" y="80" font-size="11">contains</text>
+  <!-- turns 1 -- 0..1 escalations -->
+  <path class="ln" d="M490 120 H550"/><path class="ln" d="M498 114 V126"/>
+  <path class="ln" d="M542 114 V126"/><circle cx="534" cy="120" r="4" fill="#fff" stroke="#222"/>
+  <text x="500" y="110" font-size="11">raises</text>
+  <!-- sessions 1 -- 0..* escalations -->
+  <path class="ln" d="M120 234 V318 H520 V180 H550"/><path class="ln" d="M114 242 H126"/>
+  <path class="ln" d="M550 180 L540 172 M550 180 L540 188"/><circle cx="532" cy="180" r="4" fill="#fff" stroke="#222"/>
+  <text x="132" y="312" font-size="11">belongs to (cascade delete)</text>
+</svg>
+<figcaption>Entity Relationship Diagram of the runtime database (crow's-foot notation)</figcaption></figure>
+
+<h3>Data Dictionary</h3>
+<p>{{tab:dd}} lists every table and column of the runtime database. Identifiers are UUID strings; times are ISO-8601 UTC strings; structured payloads are stored as JSON text. Deleting a session also deletes its turns and escalation events.</p>
+<table id="dd" class="wrap">
+<thead><tr><th>Table</th><th>Column</th><th>Type</th><th>Null</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td>researchers</td><td>id</td><td>TEXT</td><td>No</td><td>Primary key.</td></tr>
+<tr><td></td><td>email</td><td>TEXT</td><td>No</td><td>Login email, stored in lower case; unique.</td></tr>
+<tr><td></td><td>password_hash</td><td>TEXT</td><td>No</td><td>Salted scrypt hash; plain-text passwords are never stored.</td></tr>
+<tr><td></td><td>created_at</td><td>TEXT</td><td>No</td><td>Time the account was created.</td></tr>
+<tr><td>sessions</td><td>id</td><td>TEXT</td><td>No</td><td>Primary key of the voice session.</td></tr>
+<tr><td></td><td>number</td><td>INTEGER</td><td>No</td><td>Sequential number shown as S-0001; unique.</td></tr>
+<tr><td></td><td>domain</td><td>TEXT</td><td>No</td><td>WelfareCheck or SuspiciousTransaction.</td></tr>
+<tr><td></td><td>session_type</td><td>TEXT</td><td>No</td><td>Type of session (Call).</td></tr>
+<tr><td></td><td>started_at / ended_at</td><td>TEXT</td><td>No / Yes</td><td>Start time; end time, empty while the call is active.</td></tr>
+<tr><td></td><td>status</td><td>TEXT</td><td>No</td><td>Active or Completed.</td></tr>
+<tr><td></td><td>consent</td><td>INTEGER</td><td>No</td><td>Whether the caller agreed to the use of the session for research.</td></tr>
+<tr><td></td><td>config_version</td><td>TEXT</td><td>No</td><td>Hash of the application configuration used by the call.</td></tr>
+<tr><td></td><td>pipeline</td><td>TEXT</td><td>No</td><td>Where the models ran (local or remote GPU worker).</td></tr>
+<tr><td></td><td>step</td><td>INTEGER</td><td>No</td><td>Index of the call's current goal.</td></tr>
+<tr><td></td><td>last_question</td><td>TEXT</td><td>No</td><td>The agent's last question, given to the policy with the next answer.</td></tr>
+<tr><td></td><td>escalated</td><td>INTEGER</td><td>No</td><td>Whether the call was escalated.</td></tr>
+<tr><td>turns</td><td>id</td><td>TEXT</td><td>No</td><td>Primary key.</td></tr>
+<tr><td></td><td>session_id</td><td>TEXT</td><td>No</td><td>Foreign key to sessions.</td></tr>
+<tr><td></td><td>turn_index / role</td><td>INTEGER / TEXT</td><td>No</td><td>Position in the call; agent or caller.</td></tr>
+<tr><td></td><td>offset_ms</td><td>INTEGER</td><td>No</td><td>Time since the start of the call, in milliseconds.</td></tr>
+<tr><td></td><td>text</td><td>TEXT</td><td>No</td><td>Caller transcript or agent reply.</td></tr>
+<tr><td></td><td>action</td><td>TEXT</td><td>Yes</td><td>Action of the emotion-aware policy (caller turns) or the action an agent reply carried out.</td></tr>
+<tr><td></td><td>baseline_action</td><td>TEXT</td><td>Yes</td><td>The transcript-only baseline's decision on the same input (logged only).</td></tr>
+<tr><td></td><td>decision</td><td>JSON</td><td>Yes</td><td>Both agents' actions and probabilities, and where the models ran.</td></tr>
+<tr><td></td><td>emotion</td><td>JSON</td><td>Yes</td><td>Mapped scores for distress, fear, sarcasm, and calm; empty if SER failed.</td></tr>
+<tr><td></td><td>top_tone / ser_confidence</td><td>TEXT / REAL</td><td>Yes</td><td>Highest-scoring tone and its score.</td></tr>
+<tr><td></td><td>degraded / ser_error</td><td>INTEGER / TEXT</td><td>No / Yes</td><td>Whether the turn fell back to transcript-only evidence, and why.</td></tr>
+<tr><td></td><td>latency</td><td>JSON</td><td>Yes</td><td>ASR, SER, perception, fusion, and policy times, and the decision total, in ms.</td></tr>
+<tr><td></td><td>audio_hash</td><td>TEXT</td><td>Yes</td><td>SHA-256 of the caller's utterance; the audio itself is not kept.</td></tr>
+<tr><td></td><td>reply_source</td><td>TEXT</td><td>Yes</td><td>Whether an agent reply was written by the language model or used fallback wording.</td></tr>
+<tr><td>escalations</td><td>id</td><td>TEXT</td><td>No</td><td>Primary key.</td></tr>
+<tr><td></td><td>session_id / turn_id</td><td>TEXT</td><td>No</td><td>Foreign keys to the session and the caller turn that triggered it.</td></tr>
+<tr><td></td><td>reason</td><td>TEXT</td><td>No</td><td>Plain-language reason, including the strongest voice signals.</td></tr>
+<tr><td></td><td>urgency</td><td>TEXT</td><td>No</td><td>High when fear and distress together reach 0.6, otherwise Medium.</td></tr>
+<tr><td></td><td>status</td><td>TEXT</td><td>No</td><td>Handoff status (Emitted); no call transfer is performed.</td></tr>
+<tr><td></td><td>context</td><td>JSON</td><td>No</td><td>Permitted context: transcript, emotion scores, and action probabilities.</td></tr>
+<tr><td></td><td>created_at</td><td>TEXT</td><td>No</td><td>Time the event was emitted.</td></tr>
+</tbody>
+<caption>Data Dictionary of the runtime database</caption>
+</table>
+<p>The research data lives in files, as summarized in {{tab:files}}. Each build or evaluation step records hashes, settings, and seeds next to its outputs.</p>
+<table id="files">
+<thead><tr><th>File</th><th>Contents</th></tr></thead>
+<tbody>
+<tr><td>research/scenarios/*.csv</td><td>Authored scenario pairs: pair and family IDs, domain, risk tier, agent prompt, sentence, other tone, calm and other actions, rationale code.</td></tr>
+<tr><td>data/policy_dataset.jsonl</td><td>One structured training example per line (context, gold action, split, emotion profile).</td></tr>
+<tr><td>policy_dataset.manifest.json</td><td>Expansion settings, seed, input and output SHA-256 hashes, and counts per split, action, domain, and profile.</td></tr>
+<tr><td>runs/policy_emotion, runs/policy_baseline</td><td>LoRA adapter, training configuration, validation and test predictions, and training summary.</td></tr>
+<tr><td>data/audio_gemini/manifest.csv</td><td>Test clips: clip and pair IDs, tone, gold action, voice, file path, and SHA-256 hash.</td></tr>
+<tr><td>runs/comparison_*.json, analysis_*.json</td><td>Agent comparison metrics, breakdowns, pair-level McNemar test, and bootstrap confidence interval.</td></tr>
+<tr><td>runs/audio_eval/summary.json, clips.jsonl</td><td>Real-audio evaluation: metrics, ASR and SER measurements, latency, and every clip's evidence and decisions.</td></tr>
+</tbody>
+<caption>Research data files and their contents</caption>
+</table>
+
+<h2>Risk Analysis</h2>
+<p>The Emotion-Aware Voice Agent is a research prototype that tests whether acoustic emotion evidence improves the decisions of a voice agent. Its risks therefore differ from those of a commercial product. The main threats are to the validity of the results, to the safe handling of sensitive speech, and to the reliability of the live demonstration. This section identifies the technical, business, ethical and privacy, user retention, and operational risks and states how each is reduced. Likelihood and impact are rated qualitatively as low, medium, or high; the ratings are a judgement of the project team, updated with what was learned during FYP-1. {{tab:risks}} summarizes the risks and their mitigations.</p>
+<h3>Technical Risks</h3>
+<p>The largest technical risk is the gap between synthetic and real speech. The policy is trained on structured contexts with simulated emotion scores, and the audio test set is produced by expressive TTS rather than recorded from real callers, so results may not carry over fully to real voices. The project reduces this risk by testing the complete pipeline, including the real ASR and SER models, on audio rather than only on simulated scores, by training with deliberately noisy, mixed, and misleading emotion readings, and by reporting the audio results separately from the text results.</p>
+<p>The emotion recognizer can also be wrong or unavailable, and sarcasm is difficult to recover from acoustics alone. In FYP-1 the SER model heard 18 of 42 calm clips as emotional. The design treats SER output as uncertain evidence: confidence is passed to the policy, a failure switches the turn to a transcript-only decision marked as degraded, and SER accuracy is measured separately from decision accuracy. A further risk is that the policy learns the shortcut that any detected emotion should lead to escalation; the dataset therefore includes pairs in which emotion should not change the action and calm deliveries of alarming content. Finally, the 600 ms latency target was not met on a T4 GPU (740 ms); faster speech recognition is planned for FYP-2.</p>
+<h3>Business Risks</h3>
+<p>The project depends on free external services: cloud GPU time, the hosted TTS API used to generate test clips, and the hosted language model used for replies. Their quotas are limited (for example, the free TTS tier allows ten requests per day), and they can be temporarily overloaded. Generated audio is stored and hashed so it never has to be regenerated, the clip generator resumes from where a quota stopped it, the reply writer falls back to fixed wording, and external services sit behind adapters. Commercial voice AI providers may add emotion-aware decision making, which would reduce the novelty of the work; the lasting contributions are the paired dataset, the trained policy, and the evaluation method. The main reference for the problem (Bartelds et al. [1]) is still a preprint, so the other references are peer-reviewed. Finally, the scope was limited to two domains, six screens, and scripted interviews so that the work stays focused on the core question.</p>
+<h3>Ethical and Privacy Risks</h3>
+<p>Caller speech and transcripts can contain sensitive personal information. Caller audio is not stored, only its hash; access to stored sessions requires a login; and researchers can delete sessions. Emotion estimates are probabilistic inferences and could be mistaken for facts about a person's mental state. The caller interface never shows emotion scores, the research screens show them as readings with their values, and the agent is instructed never to mention scores or present them as a diagnosis. Escalation means routing a case for human review; the system does not accuse, diagnose, or transfer a call. The response language model is constrained by safety rules (it never asks for PINs, passwords, or card numbers, never promises outcomes, and gives no medical, legal, or financial advice), and replies that ask for credentials are rejected.</p>
+<h3>User Retention Risks</h3>
+<p>As a research prototype the system has no long-term user base, so retention here means whether callers stay engaged during testing and the demonstration. A caller may abandon a call if the agent replies slowly, asks too many clarifying questions, or misreads their tone. Replies are short and consistent with the selected action, the interview has three goals per domain, an escalation ends the call politely, and the caller interface has only three simple screens. On a CPU-only laptop each turn takes about 15 seconds, which is acceptable for testing but not for a natural conversation; GPU deployment is planned for FYP-2.</p>
+<h3>Operational Risks</h3>
+<p>The live demonstration depends on a network connection, hosted APIs, and enough compute. An outage or slow hardware during a demonstration would be damaging. The side-by-side demo shows recorded results from the official GPU run instantly and can rerun a clip live on demand, the reply writer and TTS have fallbacks, a remote GPU worker falls back to local processing, and the demonstration can be rehearsed. Data and configuration errors are the other concern. Datasets, manifests, adapters, and configuration files are versioned and hashed, results are stored with the versions and seeds that produced them, and secrets are kept in an environment file that is never committed.</p>
+<table id="risks">
+<thead><tr><th>Risk</th><th>Category</th><th>Likelihood</th><th>Impact</th><th>Mitigation</th></tr></thead>
+<tbody>
+<tr><td>Synthetic-to-real speech gap</td><td>Technical</td><td>High</td><td>High</td><td>Full-pipeline audio evaluation; noisy and misleading training evidence; separate reporting.</td></tr>
+<tr><td>SER error, failure, or sarcasm</td><td>Technical</td><td>High</td><td>High</td><td>Confidence passed to the policy; transcript-only fallback; SER measured separately.</td></tr>
+<tr><td>Latency above the 600 ms target</td><td>Technical</td><td>High</td><td>Medium</td><td>Parallel ASR and SER; shared policy base; faster ASR planned for FYP-2.</td></tr>
+<tr><td>Label quality of authored scenarios</td><td>Technical</td><td>Medium</td><td>High</td><td>Labelling rules enforced by the validator; team review; error analysis.</td></tr>
+<tr><td>Free-tier quota or service outage</td><td>Business</td><td>Medium</td><td>Medium</td><td>Stored clips; resumable generation; fallback wording; adapters.</td></tr>
+<tr><td>Scope larger than the schedule</td><td>Business</td><td>Medium</td><td>Medium</td><td>Two domains; six screens; scripted interviews; plan split into FYP-1 and FYP-2.</td></tr>
+<tr><td>Exposure of sensitive speech</td><td>Ethical and privacy</td><td>Low</td><td>High</td><td>No audio stored; login; deletion; secrets outside version control.</td></tr>
+<tr><td>Emotion estimates treated as facts</td><td>Ethical and privacy</td><td>Medium</td><td>High</td><td>No scores shown to callers; escalation means human review; reply safety rules.</td></tr>
+<tr><td>Caller disengagement</td><td>User retention</td><td>Medium</td><td>Medium</td><td>Short replies; three goals; GPU deployment planned.</td></tr>
+<tr><td>Failure during the demonstration</td><td>Operational</td><td>Medium</td><td>High</td><td>Recorded results; local fallback; rehearsal.</td></tr>
+<tr><td>Loss or drift of data and configuration</td><td>Operational</td><td>Low</td><td>High</td><td>Versioning; hashes; manifests.</td></tr>
+</tbody>
+<caption>Summary of Risks and Mitigations</caption>
+</table>
+
+<h2>Conclusion</h2>
+<p>This chapter specified the requirements of the Emotion-Aware Voice Agent. It listed the main features and the functional and non-functional requirements, described the quality attributes, assumptions, and use cases, presented the hardware and software requirements and the implemented interface screens, and gave the database design and the risk analysis. The SQLite schema stores the live system's sessions, turns, and handoff events, while versioned files hold the dataset, adapters, clips, and results so that every experiment can be reproduced. These specifications are the foundation for the methodology in {{chap:05_methodology}} and for the design in {{chap:06_design}}.</p>

@@ -1,0 +1,191 @@
+<!-- chapter: Literature Review / Related Work -->
+<p>The rapid proliferation of real-time voice AI agents across safety-critical operational settings, such as financial fraud verification, customer service, and welfare checks, has highlighted the need for systems that interpret both literal spoken content and underlying acoustic emotional delivery. While state-of-the-art automatic speech recognition (ASR) and large language models (LLMs) process textual semantics with high fidelity, human speech relies heavily on paralinguistic cues, including vocal pitch, prosody, hesitations, crying, and tone, to convey true user intent and emotional state. This chapter provides a focused review of the theoretical frameworks, signal processing architectures, structured feature fusion methods, and dialogue management policies that form the foundation of emotion-aware voice systems.</p>
+<p>This review examines 15 key research studies and highlights a recurring vulnerability in existing production systems: the decoupling of paralinguistic emotional perception from live operational decision-making. While individual modules for speech emotion recognition and language understanding have matured significantly, many modern architectures discard acoustic tone during text conversion, resulting in an "emotional intelligence gap." The synthesis of prior literature in this chapter establishes the methodological and architectural justification for the proposed dual-path, emotion-aware voice agent based on structured feature fusion.</p>
+
+<h2>Definitions, Acronyms, and Abbreviations</h2>
+<ul>
+<li><strong>AI (Artificial Intelligence):</strong> Systems performing cognitive tasks.</li>
+<li><strong>ASR (Automatic Speech Recognition):</strong> Converts speech into text.</li>
+<li><strong>BERT (Bidirectional Encoder Representations from Transformers):</strong> Text encoder.</li>
+<li><strong>GCN (Graph Convolutional Network):</strong> Learns from graph-structured dialogue data.</li>
+<li><strong>GRU (Gated Recurrent Unit):</strong> Controls information flow in sequential models.</li>
+<li><strong>HuBERT:</strong> Learns audio representations from masked hidden-unit prediction.</li>
+<li><strong>IEMOCAP (Interactive Emotional Dyadic Motion Capture):</strong> Dialogue emotion database used as a benchmark in the reviewed work.</li>
+<li><strong>LLM (Large Language Model):</strong> Generates and understands language.</li>
+<li><strong>LoRA (Low-Rank Adaptation):</strong> Fine-tunes models with low-rank weight updates.</li>
+<li><strong>MDP (Markov Decision Process):</strong> Models sequential decisions from states and actions.</li>
+<li><strong>MELD:</strong> Multimodal emotion dataset from multi-party dialogue scenes.</li>
+<li><strong>MSP-Podcast:</strong> Naturalistic podcast corpus with emotion annotations, used as a benchmark in the reviewed work.</li>
+<li><strong>NLP (Natural Language Processing):</strong> Computer interaction with human language.</li>
+<li><strong>POMDP (Partially Observable Markov Decision Process):</strong> Decision model under uncertainty.</li>
+<li><strong>RAVDESS:</strong> Acted emotional speech and song database with eight emotion categories.</li>
+<li><strong>RNN (Recurrent Neural Network):</strong> Models sequential data and temporal context.</li>
+<li><strong>SER (Speech Emotion Recognition):</strong> Classifies emotion from acoustic features.</li>
+<li><strong>SSL (Self-Supervised Learning):</strong> Learns representations from unlabeled data.</li>
+<li><strong>WER (Word Error Rate):</strong> Measures automatic speech recognition accuracy.</li>
+</ul>
+
+<h2>Detailed Literature Review</h2>
+<p>This section presents an analysis of 15 foundational and state-of-the-art research items in the field of emotion-aware voice processing. Each research item is analyzed across three sub-sections: summary, critical analysis, and relationship to our research work.</p>
+
+<h3>Real-Time Voice AI Perception-Action Decoupling (Bartelds et al., 2026)</h3>
+<p>The article by Bartelds et al. [1] empirically investigates the behavioral reliability and perception-action alignment of state-of-the-art commercial end-to-end real-time voice AI models during emotionally charged caller scenarios.</p>
+<h4>Summary of the Research Item</h4>
+<p>The authors constructed a diagnostic benchmark featuring paired acoustic scenarios where identical spoken lexical scripts were delivered with contrasting emotional states, ranging from neutral composure to severe vocal distress, crying, and panic [1]. Evaluating commercial end-to-end multimodal systems (including GPT Realtime 2, Gemini Live, and Qwen Omni), the study demonstrated that while these models correctly report caller distress when explicitly queried in diagnostic probes, their operational decisions during live interactions often reflected essentially the same decision across tones [1]. Furthermore, prompting strategies instructing models to "pay close attention to tone" helped inconsistently across scenarios and provided only limited improvement [1].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The primary strength of this study lies in its experimental design, which isolates paralinguistic acoustic signals from textual semantics to expose a clear "emotional intelligence gap" in commercial end-to-end voice models [1]. By evaluating deployed commercial agents across high-stakes fraud and welfare check scenarios, the paper establishes a safety baseline that standard benchmarks miss [1]. However, its main limitation is its exclusively diagnostic nature; the authors document the behavioral failure without offering an architectural remedy, fine-tuning framework, or decision-policy implementation to resolve the perception-action decoupling [1].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>This paper provides the direct empirical justification and primary problem statement for our project [1]. While Bartelds et al. showed that commercial models often make essentially the same decision regardless of tone, our project addresses this gap with a dual-path voice agent that explicitly connects extracted paralinguistic tone to a fine-tuned decision policy. Our system passes the extracted emotion probabilities and the transcript to a trained decision policy as one structured record, so that acoustic emotion evidence can influence the selected action (Proceed, Clarify, or Escalate) before a response is generated. Our paired calm-versus-emotional design follows the same principle of holding the words constant while varying the delivery [1].</p>
+
+<h3>Multimodal Conversational Emotion Recognition Survey (Wu et al., 2025)</h3>
+<p>The survey by Wu et al. [2] synthesizes over a decade of advancements in multimodal emotion recognition within conversational AI across acoustic, textual, and visual modalities.</p>
+<h4>Summary of the Research Item</h4>
+<p>This paper presents a taxonomy of conversational emotion recognition techniques, categorizing multimodal integration methods into early feature concatenation, late decision-level weighting, and intermediate alignment networks [2]. The survey tracks the evolution of conversational context modeling from basic recurrent architectures to graph neural networks and multimodal transformers [2]. Furthermore, it identifies open challenges in conversational systems, particularly "modality dominance", a failure mode where high-capacity textual language representations can overshadow subtle acoustic paralinguistic signals during joint representation learning [2].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The positive aspects of this survey are its structural clarity, thorough taxonomy, and clear mapping of multimodal interaction mechanisms across multi-turn conversations [2]. It provides useful guidance on handling asynchronous multimodal data streams and evaluating contextual emotion dynamics in multi-party dialogues [2]. However, as a review paper, its primary limitation is the absence of new empirical experiments, original model implementations, or benchmark evaluations under real-time latency constraints [2].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>This survey informed our design and was useful for understanding modality dominance in conversational emotion recognition [2]. In the survey's taxonomy, our approach is feature-level fusion of interpretable features. We separate the acoustic emotion extraction path from the speech recognition path before the decision policy, which preserves the distinct contributions of tone and text and lets the emotion fields be added to or removed from the policy input, which is how our transcript-only baseline is built [2].</p>
+
+<h3>Cross-Modal Fusion Network with Emotion-Shift Awareness (Li et al., 2024)</h3>
+<p>The paper by Li et al. [3] introduces CFN-ESA, a deep learning architecture engineered to capture dynamic emotional transitions within multi-turn conversational dialogues.</p>
+<h4>Summary of the Research Item</h4>
+<p>The authors developed a multimodal attention network designed to detect temporal emotion shifts across acoustic and textual modalities in conversations [3]. The framework incorporates a mutual cross-attention mechanism that balances frame-level acoustic speech features against word-level textual embeddings [3]. By tracking emotional trajectory changes across adjacent turns, CFN-ESA identifies transitions between neutral, stressed, and panicked states [3]. Evaluated on conversational corpora including IEMOCAP and MELD, CFN-ESA achieved weighted F1 scores of 74.2% and 66.5%, respectively [3].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The primary strength of CFN-ESA lies in its emotion-shift attention mechanism, which reduces the risk that high-capacity textual features override subtle acoustic pitch and intensity variations during emotional transitions [3]. The model shows strong accuracy in identifying ambiguous emotional boundaries compared to static fusion baselines [3]. However, its key drawback is computational complexity: the network relies on offline, full-sequence batch processing, making its inference latency high for real-time voice pipelines, and it produces classification labels rather than actionable dialogue decisions [3].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>CFN-ESA shows that jointly using acoustic and textual evidence improves emotion recognition over static fusion [3]. Our design does not adopt its cross-attention over frame- and word-level features. Instead, our policy receives an interpretable structured record (the transcript plus emotion probabilities for each utterance) and extends emotion labeling to the selection of an action [3].</p>
+
+<h3>Multimodal Analysis in Emergency Call Centers (Deschamps-Berger et al., 2023)</h3>
+<p>The study by Deschamps-Berger et al. [4] evaluates audio-text emotion recognition on the French CEMO emergency call-center corpus.</p>
+<h4>Summary of the Research Item</h4>
+<p>The authors fine-tuned French wav2vec 2.0 and FlauBERT encoders for audio and transcript emotion recognition [4]. They compared score, concatenation, and symmetric cross-attention fusion. Their multimodal models improved unweighted accuracy by 4 to 9 percentage points over single-modality baselines [4]. The corpus labels anger, fear, neutral, and positive speech; the study did not test downstream emergency decisions.</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The study's strength is its evaluation of multimodal emotion recognition on authentic emergency call-center speech [4]. Its results suggest that combining audio and text can improve classification on this corpus, but do not show improved emergency decisions or patient outcomes. The data are privacy-restricted and domain-specific, which limits reproducibility and generalization [4]. The work evaluates a recognition model rather than an interactive dialogue policy.</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>This study provides evidence that audio-text fusion can improve emotion recognition on emergency call-center speech [4]. Our project builds on this result by extending emotion detection into a voice agent whose policy selects Proceed, Clarify, or Escalate. Escalate produces a structured handoff event for human review; the system does not transfer the call [4].</p>
+
+<h3>Deep Learning for Multimodal Sentiment Analysis (Poria et al., 2019)</h3>
+<p>The review and benchmark paper by Poria et al. [5] provides an empirical analysis of deep learning paradigms for multimodal sentiment and affect recognition.</p>
+<h4>Summary of the Research Item</h4>
+<p>This research benchmarks fusion paradigms, including early feature concatenation, late decision-level voting, and deep joint-tensor fusion, across acoustic, textual, and visual feature channels [5]. The authors show that joint representation learning via multi-tensor fusion consistently yields an 8% to 10% accuracy improvement over unimodal baselines, provided the architecture accounts for inter-modal feature misalignment and asynchronous sampling rates [5]. The paper details feature extraction guidelines and alignment tensor construction across standard affect datasets [5].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The primary strength of this paper is its exhaustive empirical evaluation and theoretical framework, which established guidelines for multimodal representation learning and cross-modal alignment [5]. The paper provides clear guidance on how different fusion topologies handle inter-modal redundancy and noise [5]. However, a main limitation is its focus on static, offline dataset processing. The proposed fusion architectures assume pre-aligned temporal segments, offering limited practical guidance for low-latency applications where audio frames and text tokens arrive asynchronously [5].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>Poria et al. show that fusing modalities improves over unimodal baselines [5]. Our design applies fusion at the feature level on an interpretable record of the transcript and the emotion probabilities, which keeps the inputs inspectable and allows a fair transcript-only baseline. Both signals come from the same committed utterance, which avoids the alignment problem of asynchronous streams [5].</p>
+
+<h3>DialogueRNN for Contextual Emotion Detection (Majumder et al., 2019)</h3>
+<p>The paper by Majumder et al. [6] proposes DialogueRNN, a recurrent neural network architecture designed to track individual speaker emotional states across multi-turn, multi-party conversations.</p>
+<h4>Summary of the Research Item</h4>
+<p>DialogueRNN employs distinct Gated Recurrent Unit (GRU) memory modules to track three conversational components: the individual speaker's emotional state, the global conversational context, and the immediate emotional trigger of each incoming utterance [6]. By maintaining separate state representations for each participant, the system models how an individual's emotional baseline evolves in response to interlocutor turns [6]. Evaluated on benchmark datasets such as IEMOCAP and AVEC, DialogueRNN achieved state-of-the-art results in multi-turn emotion classification [6].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The major innovation of DialogueRNN is its explicit modeling of speaker-specific emotional state dynamics, which allows the system to distinguish between a speaker's persistent mood baseline and immediate conversational triggers [6]. This temporal context tracking reduces false-positive emotion shifts [6]. However, a major weakness of DialogueRNN is its strong dependence on textual transcripts; acoustic features are incorporated as simple concatenated static vectors, rendering the network largely insensitive to fine-grained acoustic nuances such as vocal pitch tremors, weeping, or sarcastic inflections within an utterance [6].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>DialogueRNN highlights the importance of conversational context when interpreting user intent and emotion [6]. Our policy evaluates each fused acoustic-lexical record together with the preceding agent turn, so that the caller's answer is interpreted relative to the question asked. In FYP-1 this context is limited to the immediately preceding agent question, which matches the structure of the training data; longer multi-turn context is part of the FYP-2 plan [6].</p>
+
+<h3>Graph Convolutional Networks for Dialogue Emotion (Ghosal et al., 2019)</h3>
+<p>The article by Ghosal et al. [7] introduces DialogueGCN, a graph convolutional network framework designed to model multi-turn conversational emotion dynamics as relational graph structures.</p>
+<h4>Summary of the Research Item</h4>
+<p>In DialogueGCN, individual utterances are represented as graph nodes, while temporal sequence order and inter-speaker dependencies are modeled as directed graph edges [7]. By performing graph convolutions over the conversational graph, the model captures long-range, non-sequential contextual dependencies and cross-speaker relational dynamics that linear recurrent networks struggle to capture [7]. Evaluation across standard dialogue benchmarks demonstrated superior performance in modeling complex conversational context [7].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The key strength of DialogueGCN is its ability to bypass the sequential distance limitations of traditional RNNs, enabling efficient information propagation between distant but topically related dialogue turns [7]. However, its principal drawback is limited suitability for real-time voice interaction. Graph construction requires the entire dialogue transcript to be available prior to graph initialization and adjacency matrix computation, making it impractical for live agents [7].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>While DialogueGCN shows the importance of capturing conversational context, its offline graph requirement makes it unsuitable for live voice agents [7]. Our project instead uses a LoRA-adapted compact language model that decides on each utterance as it arrives, with the preceding agent question as context, which keeps the decision online and within a sub-second budget on a GPU [7].</p>
+
+<h3>Task-Oriented Emotion Dialogue Policies (Zhu et al., 2024)</h3>
+<p>The paper by Zhu et al. [8] presents an emotion-sensitive dialogue policy framework engineered for task-oriented conversational dialogue systems.</p>
+<h4>Summary of the Research Item</h4>
+<p>The authors combine a reinforcement-learning dialogue policy with an emotion prediction module that scores candidate actions using the user's emotional state [8]. They evaluate the model on Restaurant and Taxi task-dialogue datasets, measuring dialogue success rate, average emotion score, and the number of turns [8]. Compared with Q-learning baselines, the model generally achieved higher dialogue success and emotion scores; gains varied by algorithm and dataset [8].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The major strength of this study is its explicit integration of user emotional state into the agent's decision policy, showing that adjusting dialogue actions leads to measurably better outcomes [8]. However, the model's critical vulnerability lies in its reliance on text-derived emotion inputs extracted solely from transcribed user utterances [8]. Because the system lacks an acoustic processing channel, it cannot detect non-verbal vocal distress, crying, or sarcastic tone when the transcript appears neutral or compliant [8].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>This research supports our core thesis that dialogue policy action selection should be conditioned on user emotional state [8]. Our work builds on Zhu et al.'s policy conditioning concept while addressing its main vulnerability by replacing text-only emotion classification with a dual-path acoustic-lexical fusion. This allows our fine-tuned policy to incorporate emotion probabilities when the transcript understates the caller's distress. Zhu et al. optimize the policy with reinforcement learning; our policy is fine-tuned with LoRA on validated decision labels [8].</p>
+
+<h3>POMDP-Based Statistical Spoken Dialogue Systems (Young et al., 2013)</h3>
+<p>The review by Young et al. [9] details the Partially Observable Markov Decision Process (POMDP) framework for managing uncertainty in spoken dialogue systems.</p>
+<h4>Summary of the Research Item</h4>
+<p>This paper outlines how POMDP dialogue managers maintain probability distributions (belief states) over hidden user intentions to manage speech recognition errors, acoustic noise, and semantic ambiguity [9]. The statistical framework enables agents to select optimal dialogue actions (e.g., asking for confirmation versus executing a transaction) under input uncertainty [9]. The review details state space formulations, reward function design, and statistical policy optimization algorithms [9].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The primary strength of the POMDP framework is its rigorous formulation of decision-making under uncertainty, which prevents brittle rule-based dialogue failures in noisy speech channels [9]. It provides a principled framework for balancing task progress against user verification [9]. However, traditional POMDPs suffer from state-space explosion in complex, open-ended domains [9]. Furthermore, belief state updates in classical POMDPs rely almost exclusively on ASR confidence scores, ignoring paralinguistic vocal affect [9].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>Young et al.'s treatment of uncertainty informs our design, in which the policy's Clarify action plays the role of a confirmation step when evidence is uncertain [9]. Rather than an explicit belief state, our project uses a parameter-efficient transformer policy fine-tuned with LoRA; the emotion probabilities and their confidence enter the policy input as uncertain evidence rather than as facts, and training examples deliberately include mixed, misleading, and unavailable emotion readings so that the policy learns to handle uncertainty [9].</p>
+
+<h3>Low-Rank Adaptation (LoRA) for Large Models (Hu et al., 2022)</h3>
+<p>The article by Hu et al. [10] introduces Low-Rank Adaptation (LoRA), a parameter-efficient fine-tuning method for adapting large language models to downstream tasks.</p>
+<h4>Summary of the Research Item</h4>
+<p>LoRA freezes the original pre-trained model weights and injects trainable rank decomposition matrices into the transformer's projection layers [10]. Across natural language understanding and generation benchmarks, LoRA reduced the number of trainable parameters by up to 10,000 times and GPU memory consumption by 3 times, while achieving task performance equal to or surpassing full fine-tuning [10].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The principal advantage of LoRA is its computational efficiency and memory reduction, enabling adaptation of multi-billion parameter models on modest hardware while reducing the risk of catastrophic forgetting [10]. The method allows multiple lightweight task-specific adapters to be swapped dynamically [10]. However, the original study evaluated LoRA on single-modality textual tasks, providing no protocols for adapting models to structured multimodal state representations [10].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>LoRA is the fine-tuning technique used to train our decision policy [10]. We fine-tune a compact open-source language model (Qwen2.5-1.5B-Instruct) with LoRA adapters and a three-way classification head on serialized structured contexts. This made training feasible on a single free 16 GB cloud GPU, and the swappable-adapter property is used directly at runtime: the emotion-aware and transcript-only adapters share one copy of the base model and are switched per call [10].</p>
+
+<h3>Transformer Benchmarks for Speech Emotion (Wagner et al., 2023)</h3>
+<p>The empirical study by Wagner et al. [11] evaluates self-supervised transformer representations for Speech Emotion Recognition (SER).</p>
+<h4>Summary of the Research Item</h4>
+<p>The authors benchmarked self-supervised audio transformers, including wav2vec 2.0 and HuBERT, on naturalistic emotional speech datasets such as MSP-Podcast and IEMOCAP [11]. Evaluations were conducted across categorical emotion classes as well as continuous dimensional attributes (valence, arousal, dominance) [11]. The results demonstrated that self-supervised audio representations outperform traditional hand-crafted feature sets (e.g., eGeMAPS) in predicting vocal valence [11].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The primary merit of this paper is its exhaustive empirical validation, which establishes fine-tuned self-supervised audio transformers as a strong paradigm for acoustic emotion extraction [11]. The study provides evidence that models like wav2vec 2.0 generalize robustly across acoustic environments, speaker accents, and noise profiles [11]. However, a key limitation is that the research treats SER as an isolated classification task, without exploring how extracted acoustic features can be integrated with language models or dialogue policies [11].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>This benchmarking study informed the design of our acoustic perception path [11]. Based on Wagner et al.'s findings, we use a pretrained wav2vec 2.0 model fine-tuned for emotion recognition as our paralinguistic extraction engine. This component runs in parallel with speech recognition and delivers an emotion probability vector for each utterance to the fusion step [11].</p>
+
+<h3>Self-Supervised Audio Representations: wav2vec 2.0 (Baevski et al., 2020)</h3>
+<p>The paper by Baevski et al. [12] introduces wav2vec 2.0, a framework for learning speech representations directly from raw audio waveforms using self-supervised contrastive learning.</p>
+<h4>Summary of the Research Item</h4>
+<p>wav2vec 2.0 masks raw audio signals in latent representation space and solves a contrastive task over quantized codebook vectors, learning speech representations from unlabeled audio [12]. By pre-training on thousands of hours of unlabeled speech and subsequently fine-tuning on small labeled datasets, wav2vec 2.0 achieved breakthrough word error rates in speech recognition and strong accuracy in downstream speech classification tasks [12].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The principal strength of wav2vec 2.0 is its capacity to construct rich, generalized acoustic representations from unlabeled speech, capturing pitch, prosody, and phonetic structure without manual feature engineering [12]. However, full fine-tuning of the entire architecture requires substantial memory and compute, making real-time multi-instance deployment challenging [12].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>wav2vec 2.0 is the backbone of the pretrained speech-emotion recognition model used in our paralinguistic path (a cross-lingual XLSR wav2vec 2.0 model fine-tuned on RAVDESS). We reuse it without retraining, map its eight native emotion labels to our four tones through a versioned label map, and measure its tone accuracy on our paired test clips [12].</p>
+
+<h3>Acted Emotional Speech Corpus: RAVDESS (Livingstone &amp; Russo, 2018)</h3>
+<p>The paper by Livingstone and Russo [13] introduces the Ryerson Audio-Visual Database of Emotional Speech and Song (RAVDESS), a validated multimodal database of acted emotional expressions.</p>
+<h4>Summary of the Research Item</h4>
+<p>RAVDESS contains recordings of 24 professional actors (12 female, 12 male) speaking and singing two lexically matched statements in a neutral North American accent [13]. Speech is recorded in eight emotional categories (neutral, calm, happy, sad, angry, fearful, surprised, and disgust) at two intensity levels, and every recording was rated many times by untrained raters for emotional validity, intensity, and genuineness, with high reported validity and test-retest reliability [13].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The strengths of RAVDESS are its balanced design, its lexical control (the same statements appear in every emotion), and its extensive perceptual validation [13]. Its main limitation for real-world use is that the emotions are acted under studio conditions with short fixed sentences; models trained on it may transfer imperfectly to spontaneous speech, varied sentences, and other voices, and its categories do not include sarcasm [13].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>The pretrained SER model in our perception path was fine-tuned on RAVDESS, so its eight output labels are the RAVDESS categories. Our label map folds these into the project's four tones (calm, neutral and happy to Calm; sad and angry to Distress; fearful and surprised to Fear; disgust to Sarcasm as the closest proxy). RAVDESS's lexical control mirrors our own paired design, and its acted, studio nature explains limitations we observed, such as calm test clips being heard as distressed or fearful [13].</p>
+
+<h3>Weakly Supervised Speech Recognition: Whisper (Radford et al., 2023)</h3>
+<p>The paper by Radford et al. [14] describes Whisper, an ASR model trained on 680,000 hours of diverse, weakly supervised web audio.</p>
+<h4>Summary of the Research Item</h4>
+<p>Whisper uses an encoder-decoder transformer architecture to perform robust speech transcription, language identification, and translation across multilingual speech data [14]. Due to its large pre-training dataset, Whisper demonstrated robustness to background noise, regional accents, technical jargon, and conversational disfluency, achieving low Word Error Rates (WER) across diverse benchmarks [14].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>Whisper's primary advantage is its transcription accuracy across unconstrained, real-world acoustic environments [14]. However, a fundamental limitation in the context of emotion-aware voice AI is that Whisper's training objective maps acoustic signals to normalized text strings [14]. During transcription, paralinguistic vocal affect, tone, weeping, and emotional inflection are stripped away [14].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>Whisper (large-v3, run through the faster-whisper implementation) is the speech-to-text engine of our dual-path architecture [14]. Because Whisper discards emotional tone during decoding, our design pairs it with a parallel wav2vec 2.0 emotion path. This retains Whisper's transcription accuracy (a 2.9% word error rate on our test clips) while capturing the acoustic tone that its text output strips away [14].</p>
+
+<h3>Bidirectional Transformer Language Representations: BERT (Devlin et al., 2019)</h3>
+<p>The paper by Devlin et al. [15] introduces BERT, a widely used bidirectional transformer encoder for natural language understanding.</p>
+<h4>Summary of the Research Item</h4>
+<p>BERT pre-trains deep bidirectional representations from unlabeled text by jointly conditioning on left and right context using masked language modeling [15]. Fine-tuned BERT models achieved state-of-the-art results across natural language understanding benchmarks, including intent classification, sentiment analysis, named entity recognition, and question answering [15].</p>
+<h4>Critical Analysis of the Research Item</h4>
+<p>The primary strength of BERT is its ability to learn context-aware semantic representations of text [15]. However, its structural limitation in voice applications is its unimodal text-only design: BERT has no mechanism to ingest raw audio or paralinguistic features and relies entirely on transcribed text, making it incapable of detecting acoustic distress or vocal sarcasm [15].</p>
+<h4>Relationship to the Proposed Research Work</h4>
+<p>BERT is used here as a representative text-only encoder: it operates on transcribed text and has no acoustic input [15]. Our transcript-only baseline embodies the same paradigm, and our results quantify its failure points in safety-critical settings. In our dual-path architecture, the transcript is combined with the emotion probabilities from a parallel acoustic path before policy reasoning, which addresses the paralinguistic blindness of purely text-based models such as BERT [15].</p>
+
+<h2>Literature Review Summary Table</h2>
+<p>{{tab:litsummary}} presents a summary of the 15 reviewed research studies, outlining their methodology, primary results, and key limitations in relation to emotion-aware voice systems.</p>
+<table id="litsummary">
+<thead><tr><th>Author</th><th>Method</th><th>Results</th><th>Limitations</th></tr></thead>
+<tbody>
+<tr><td>Bartelds et al. [1]</td><td>Paired scenario testing on commercial real-time voice AI</td><td>Confirms emotional intelligence gap; prompting helped inconsistently</td><td>Diagnostic study; no architectural solution proposed</td></tr>
+<tr><td>Wu et al. [2]</td><td>Systematic survey of multimodal conversational emotion models</td><td>Establishes taxonomy for multimodal interaction</td><td>Theoretical review; no original implementation</td></tr>
+<tr><td>Li et al. [3]</td><td>CFN-ESA multimodal fusion with temporal attention</td><td>74.2% F1 on IEMOCAP and 66.5% F1 on MELD</td><td>High latency; offline batch processing</td></tr>
+<tr><td>Deschamps-Berger et al. [4]</td><td>wav2vec 2.0 and FlauBERT fusion with cross-attention</td><td>4-9 point gain in unweighted accuracy over unimodal models</td><td>Emotion recognition only; no dialogue policy evaluated</td></tr>
+<tr><td>Poria et al. [5]</td><td>Deep learning for multimodal sentiment/emotion analysis</td><td>8-10% accuracy gain over unimodal baselines</td><td>Assumes pre-aligned offline segments</td></tr>
+<tr><td>Majumder et al. [6]</td><td>DialogueRNN tracking speaker states and global context</td><td>State-of-the-art multi-turn emotion tracking on IEMOCAP</td><td>Text-focused; minimal acoustic feature integration</td></tr>
+<tr><td>Ghosal et al. [7]</td><td>DialogueGCN using graph convolution over utterances</td><td>Superior long-range context capture in dialogues</td><td>Requires complete offline transcripts</td></tr>
+<tr><td>Zhu et al. [8]</td><td>Reinforcement learning on emotion-sensitive dialogue policy</td><td>Higher dialogue success and emotion scores across tested settings</td><td>Text-based emotion input only; no audio SER</td></tr>
+<tr><td>Young et al. [9]</td><td>POMDP framework for task-oriented dialogue systems</td><td>Robust policy optimization under noisy speech input</td><td>State-space scaling limits; ignores vocal affect</td></tr>
+<tr><td>Hu et al. [10]</td><td>Low-Rank Adaptation (LoRA) for parameter-efficient tuning</td><td>Up to 10,000x fewer trainable parameters and 3x less GPU memory</td><td>Text-only evaluation; no multimodal inputs</td></tr>
+<tr><td>Wagner et al. [11]</td><td>Evaluation of wav2vec 2.0 and HuBERT for SER</td><td>SSL audio transformers close the emotional valence gap</td><td>Isolated SER task; no integration with language models</td></tr>
+<tr><td>Baevski et al. [12]</td><td>Self-supervised learning of speech representations (wav2vec 2.0)</td><td>Strong performance on downstream ASR and SER tasks</td><td>High computational cost for full fine-tuning</td></tr>
+<tr><td>Livingstone &amp; Russo [13]</td><td>RAVDESS acted emotional speech database with perceptual validation</td><td>Validated, balanced eight-emotion corpus with lexical control</td><td>Acted studio speech; no sarcasm category</td></tr>
+<tr><td>Radford et al. [14]</td><td>Weakly supervised multitask speech recognition (Whisper)</td><td>Robust ASR across diverse accents and noise</td><td>Discards paralinguistic and non-verbal signals</td></tr>
+<tr><td>Devlin et al. [15]</td><td>Bidirectional transformer encoder representations (BERT)</td><td>Benchmark NLP performance on text classification</td><td>Purely text-based; blind to vocal delivery</td></tr>
+</tbody>
+<caption>Summary Table of Relevant Literature and Research Studies</caption>
+</table>
+
+<h2>Conclusion</h2>
+<p>This chapter reviewed 15 research studies across speech emotion recognition, multimodal fusion, dialogue policy management, and empirical voice AI safety. The literature confirms that while individual speech-to-text (ASR) and speech-emotion recognition (SER) models perform well independently, many production voice architectures discard acoustic tone during text conversion. This produces an "emotional intelligence gap", causing agents to act on incomplete state information in high-stakes scenarios such as fraud verification and welfare checks. By combining pretrained audio transformers (wav2vec 2.0), structured feature fusion, and parameter-efficient fine-tuning (LoRA), the dual-path architecture addresses these limitations. {{chap:04_srs}} details the Software Requirement Specifications (SRS) based on these foundations.</p>

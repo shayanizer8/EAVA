@@ -1,0 +1,57 @@
+<section class="front cover">
+  <div class="uni">National University of Computer and Emerging Sciences, Lahore</div>
+  <div class="title">Emotion-Aware Voice Agents</div>
+  <table>
+    <tr><td>Shayan Qureshi</td><td>23L-3011</td><td>BS(SE)</td></tr>
+    <tr><td>Syed Moosa Raza</td><td>23L-2546</td><td>BS(SE)</td></tr>
+    <tr><td>Muhammad Anas</td><td>23L-3005</td><td>BS(SE)</td></tr>
+  </table>
+  <div class="sup">Supervisor: Ms. Anosha Khan</div>
+  <div class="kind">Final Year Project (FYP-1)</div>
+  <div class="date">November 2026</div>
+</section>
+
+<section class="front front-page">
+  <div class="front-title">Anti-Plagiarism Declaration</div>
+  <p>This is to declare that the above publication was produced under the:</p>
+  <p><strong>Title:</strong> Emotion-Aware Voice Agents</p>
+  <p>is the sole contribution of the author(s), and no part hereof has been reproduced as it is the basis (cut and paste) that can be considered Plagiarism. All referenced parts have been used to argue the idea and cited properly. I/We will be responsible and liable for any consequence if a violation of this declaration is determined.</p>
+  <div class="sign-block">
+    <p>Date: November 2026</p>
+    <p>Name: Moosa Raza</p><p>Signature: ..........................</p>
+    <p>Name: Muhammad Anas</p><p>Signature: ..........................</p>
+    <p>Name: Muhammad Shayan</p><p>Signature: ..........................</p>
+  </div>
+</section>
+
+<section class="front front-page">
+  <div class="front-title">Author's Declaration</div>
+  <p>This states Authors' declaration that the work presented in the report is their own, and has not been submitted/presented previously to any other institution or organization.</p>
+</section>
+
+<section class="front front-page">
+  <div class="front-title">Abstract</div>
+  <p>Production real-time voice AI systems, such as GPT Realtime, Gemini Live, and Qwen Omni, can perceive a caller's emotional tone when directly asked, but that perception does not reliably influence their live operational decisions. This emotional intelligence gap can lead to unsafe or incorrect actions in scenarios such as fraud verification and welfare checks. This project develops a dual-path voice agent that runs speech transcription (Whisper) and acoustic speech-emotion recognition (a pretrained wav2vec 2.0 model) in parallel on each caller utterance, fuses the transcript with a four-category emotion probability vector, and passes this structured context to a decision policy fine-tuned with LoRA (Qwen2.5-1.5B-Instruct). The policy selects Proceed, Clarify, or Escalate before a response language model words the agent's reply and text-to-speech speaks it. The policy is trained on a paired scenario dataset in which the same sentence is labelled for a calm and an emotional delivery (280 validated pairs expanded into 4,760 structured examples) and is compared against an identically trained transcript-only baseline. On the held-out test split the emotion-aware policy reaches 79.4% accuracy against 55.7% for the baseline (McNemar p &lt; 0.001). On 84 real audio clips produced by expressive text-to-speech and processed by the full pipeline, it reaches 72.6% against 56.0% (p = 0.009). The measured decision latency on a T4 GPU is 740 ms per utterance, above the 600 ms target. The project also delivers a working web application with live calls, a side-by-side demonstration, and session records.</p>
+</section>
+
+<section class="front front-page">
+  <div class="front-title">Executive Summary</div>
+  <p>This project addresses a practical weakness in real-time voice AI systems used in welfare checks and suspicious-transaction verification. These systems can transcribe speech and reason over text, yet they often ignore how the caller sounds when deciding what action to take. In high-risk interactions, the same words can be spoken calmly or with distress, fear, hesitation, or sarcasm, and a transcript-only system treats both cases as equivalent. For a welfare check, a calm transcript may conceal distress, while a suspicious-transaction verification may require clarification when the caller's delivery conflicts with the literal wording. The project keeps the action space bounded so that the voice agent either proceeds, asks for clarification, or routes the case for human review, which makes its purpose understandable to non-technical stakeholders: it tests whether vocal delivery provides useful evidence before an automated decision is made.</p>
+  <p>The first phase of the project (FYP-1) delivered a working research prototype. A Whisper speech recognizer and an existing, already fine-tuned wav2vec 2.0 emotion recognizer run in parallel; their outputs are fused into a structured context; and a LoRA fine-tuned decision policy selects Proceed, Clarify, or Escalate. A response language model then phrases the selected action within the context of the call, and an open text-to-speech model speaks it. The project built a paired scenario dataset, trained the emotion-aware policy and a transcript-only baseline with identical settings, and evaluated both on held-out data and on paired real audio clips. On the held-out test split, the emotion-aware policy was correct on 79.4% of cases against 55.7% for the baseline, and on the paired real audio clips 72.6% against 56.0%; both differences are statistically significant and exceed the planned improvement of ten percentage points. The decision latency of 740 ms on a T4 GPU is above the 600 ms target and is addressed in the FYP-2 plan.</p>
+  <p>A web application makes the system usable: callers talk to the agent in the browser, researchers compare both agents side by side on stored scenarios, and every live call is stored with its transcript, emotion evidence, decisions and timings. In this system, escalation means emitting a handoff event for human review rather than transferring the call. The deliverables support review and comparison rather than immediate deployment; any production use would need further validation, privacy review, operational controls, and integration work.</p>
+</section>
+
+<section class="front front-page">
+  <div class="front-title">Table of Contents</div>
+  {{TOC}}
+</section>
+
+<section class="front front-page" id="front-lof">
+  <div class="front-title">List of Figures</div>
+  {{LOF}}
+</section>
+
+<section class="front front-page" id="front-lot">
+  <div class="front-title">List of Tables</div>
+  {{LOT}}
+</section>

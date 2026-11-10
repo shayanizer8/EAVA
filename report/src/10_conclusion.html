@@ -1,0 +1,37 @@
+<!-- chapter: Conclusion and Future Work -->
+<p>This chapter summarizes what the first phase of the project (FYP-1) achieved, states its contributions and limitations, and sets out the plan of work for the second phase (FYP-2).</p>
+
+<h2>Conclusion</h2>
+<p>The project set out to test whether a voice agent makes better operational decisions when it hears how something is said as well as what is said. FYP-1 built and evaluated a working answer to that question. A dual-path pipeline runs Whisper speech recognition and a pretrained wav2vec 2.0 emotion recognizer in parallel on each utterance, fuses the transcript with a four-tone emotion reading and the agent's question, and passes the result to a decision policy fine-tuned with LoRA on Qwen2.5-1.5B-Instruct, which selects Proceed, Clarify, or Escalate before any reply is generated. A response language model then words the agent's turn for that decision within the context of the call, and an open TTS model speaks it.</p>
+<p>To train and test the policy, the project constructed a paired scenario dataset of 280 validated pairs, in which the same sentence is labelled for a calm and an emotional delivery, expanded into 4,760 structured examples with simulated emotion readings of varying quality, and an audio test set of 84 paired clips generated with expressive TTS. Against a transcript-only baseline trained identically, the emotion-aware policy improved decision accuracy from 55.7% to 79.4% on the held-out test split and from 56.0% to 72.6% on the audio clips processed by the complete pipeline, with significant McNemar tests in both cases, exceeding the planned improvement of ten points. The gains are concentrated in the cases where tone should change the decision, above all in recognizing when to ask for clarification. The project also delivered a web application with live calls, a side-by-side demonstration, session records, and researcher login, and an automated test suite of 177 tests.</p>
+<p>Two objectives remain open. The decision latency of 740 ms on a T4 GPU is above the 600 ms target, and the system has so far been evaluated on synthesized rather than real emotional speech. The main model weaknesses identified are calm deliveries of alarming content and the emotion recognizer's tendency to hear calm voices as emotional.</p>
+
+<h2>Contributions</h2>
+<ul>
+<li>A dual-path, emotion-aware voice agent in which vocal evidence demonstrably changes the selected action, with a decision step that is separate from response generation and verifiable.</li>
+<li>A paired scenario dataset with operational decision labels and rationale codes for welfare checks and suspicious-transaction verification, with tooling that validates labelling rules and builds leakage-free splits.</li>
+<li>A training approach that uses structured contexts with simulated, deliberately imperfect emotion readings, shown to transfer to a real emotion recognizer on audio.</li>
+<li>A controlled evaluation method: an identically trained transcript-only baseline, paired metrics, example-level and pair-level McNemar tests, a family bootstrap, an oracle-transcript ablation, and live-turn latency.</li>
+<li>A working web application and an implementation that shares one copy of the base model between the two policies.</li>
+</ul>
+
+<h2>Plan of Work for FYP-2</h2>
+<p>FYP-2 will improve the model and its evidence, close the latency gap, make the agent more capable, and complete the demonstration and documentation. {{tab:plan}} lists the planned work packages and their timing over the sixteen weeks of the second semester.</p>
+<table id="plan">
+<thead><tr><th>#</th><th>Work package</th><th>Main tasks</th><th>Weeks</th><th>Expected outcome</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Label review and dataset expansion</td><td>Independent team review of all pairs, focusing on the Clarify/Escalate boundary; resolve disagreements with a written rubric and report agreement; add pairs for calm deliveries of alarming content and for distress; add new situations per domain.</td><td>1-3</td><td>Revised, larger dataset with measured label agreement</td></tr>
+<tr><td>2</td><td>Policy retraining and ablations</td><td>Retrain both policies on the revised data with several random seeds; tune class weights on validation; ablations of the emotion input (top label only, no confidence, shuffled scores).</td><td>3-6</td><td>Explicit-risk accuracy at least equal to the baseline; seed variance reported; evidence of which emotion information matters</td></tr>
+<tr><td>3</td><td>Emotion recognition quality</td><td>Reduce false alarms on calm voices: compare alternative pretrained SER models, calibrate the label map and confidence, and match the simulated training readings to the real recognizer's readings on audio.</td><td>4-8</td><td>Higher SER tone accuracy and fewer calm false alarms on the audio set</td></tr>
+<tr><td>4</td><td>Latency</td><td>Faster speech recognition (a turbo or distilled Whisper variant), measured against accuracy; deploy the GPU worker on a serverless GPU platform; optimize policy inference.</td><td>6-9</td><td>Decision latency within 600 ms on a GPU</td></tr>
+<tr><td>5</td><td>Agent capability</td><td>Several situations per domain for live calls; give the policy more of the conversation as context; improve the handling of repeated clarifications.</td><td>8-11</td><td>More varied and natural live calls</td></tr>
+<tr><td>6</td><td>Larger and more varied audio evaluation</td><td>More test pairs and voices, a second TTS engine, and robustness tests with background noise; re-run the full evaluation with the final models.</td><td>9-12</td><td>Narrower uncertainty and robustness results</td></tr>
+<tr><td>7</td><td>Demonstration and usability</td><td>Live-microphone testing by the team and supervisor; interface refinements from that feedback; demonstration rehearsal with a GPU backend and local fallback.</td><td>11-14</td><td>A reliable live demonstration</td></tr>
+<tr><td>8</td><td>Final report and documentation</td><td>Update all chapters with the FYP-2 results; user guide; code documentation; prepare the results for possible publication.</td><td>13-16</td><td>Final report and deliverables</td></tr>
+</tbody>
+<caption>Plan of work for FYP-2</caption>
+</table>
+<p>Success in FYP-2 will be judged against the same objectives as in FYP-1, with two additions: the decision latency must meet the 600 ms target on a GPU, and the emotion-aware policy must no longer fall below the baseline on any rationale code.</p>
+
+<h2>Future Work Beyond the Project</h2>
+<p>Beyond FYP-2, the approach could be extended to further languages, including Urdu, through new ASR and SER components and label maps; to telephone channels through a telephony gateway; to an operator interface that receives handoff events; and to an evaluation on real, consented call recordings. Any production use would require further validation, a privacy review, and integration with existing contact-center systems.</p>

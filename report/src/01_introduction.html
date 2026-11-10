@@ -1,0 +1,41 @@
+<!-- chapter: Introduction -->
+<p>Voice-based Artificial Intelligence (AI) agents are increasingly deployed in real-time, high-stakes operational settings, such as customer support, fraud verification, and welfare or safety check-ins. In these environments, an automated system must decide how to respond not only to what a caller says, but to how they say it. Human listeners routinely rely on acoustic paralinguistic cues such as vocal tone, distress, fear, hesitation, or sarcasm to judge whether a literal statement can be trusted at face value. For instance, a caller stating "I'm fine" while crying is in fact experiencing distress, and a competent human listener responds to the tone rather than the words alone. This distinction is important because the same transcript can correspond to different interaction states when vocal delivery changes. A voice agent that retains only lexical content may therefore lose information that a human listener would use before selecting a response. The project treats this gap as a software engineering and evaluation problem within the stated voice-interaction scenarios.</p>
+<p>Modern commercial voice AI systems are built around transcript-centric architectures: input audio is converted to a text transcript, and a language model reasons over that text to determine a response. In this conventional pipeline, acoustic delivery is discarded the moment speech becomes text, depriving the decision-making engine of the precise signal a human listener would rely on most. Recent work empirically confirmed that leading production systems, including GPT Realtime, Gemini Live, and Qwen Omni, suffer from an Emotional Intelligence Gap. While these models perceive caller distress accurately when directly queried, their live operational decisions remain largely unaffected by vocal delivery. Naive prompting instructions, such as "pay attention to tone", fail to reliably resolve this disconnect. This project addresses the challenge by designing, implementing, and evaluating a dual-path voice agent architecture that fuses acoustic emotion representations with text transcripts to drive a trained decision policy. The following sections define the purpose, audience, terminology, and report organization used to describe that architecture and its evaluation.</p>
+
+<h2>Purpose of this Document</h2>
+<p>The purpose of this document is to present the software engineering specification, architectural design, methodology, implementation, and empirical evaluation completed in the first phase (FYP-1) of the Final Year Project (FYP) titled "Emotion-Aware Voice Agents". The target of this research is a working Minimum Viable Product (MVP) of an emotion-aware voice agent that explicitly fuses acoustic emotion probabilities with lexical transcripts to select accurate downstream agent actions. The primary research question investigated in this report is: Can a dual-path architecture combining parallel speech emotion extraction with lexical transcription and a fine-tuned fusion decision policy improve action correctness over conventional transcript-only voice agents in safety-critical scenarios? This document outlines the system requirements, software architecture, dataset construction methodology, implementation, experimental results, and the plan for the second phase (FYP-2). It also provides the context needed to interpret the requirements, methodology, design, implementation, and evaluation chapters as parts of one engineering report.</p>
+
+<h2>Intended Audience</h2>
+<p>This report is written for a diverse group of academic and technical stakeholders. The evaluation panel and project advisors are faculty members and evaluators at the National University of Computer and Emerging Sciences (FAST NUCES) assessing the academic rigor, software design standards, and experimental validity of the project. Voice AI engineers and system architects are technical practitioners seeking reference architectures for multimodal fusion in voice agents and parameter-efficient fine-tuning (LoRA) for decision policies. Domain stakeholders include engineers and domain experts operating contact centers and automated fraud verification pipelines where vocal emotion carries operational risk. These audiences use the report for complementary purposes: assessment, technical understanding, and interpretation of the intended operating context. The chapter definitions provide a shared vocabulary for all three groups, and the report organization lets each audience locate the background, scope, requirements, methodology, design, implementation, and results relevant to its review.</p>
+
+<h2>Definitions, Acronyms, and Abbreviations</h2>
+<p>The following technical terms, acronyms, and abbreviations are used throughout this report:</p>
+<ul>
+<li><strong>AI:</strong> Artificial Intelligence</li>
+<li><strong>API:</strong> Application Programming Interface</li>
+<li><strong>ASR:</strong> Automatic Speech Recognition</li>
+<li><strong>CPU / GPU:</strong> Central Processing Unit / Graphics Processing Unit</li>
+<li><strong>ERD:</strong> Entity Relationship Diagram</li>
+<li><strong>FYP:</strong> Final Year Project (FYP-1 and FYP-2 are its two phases)</li>
+<li><strong>HTTP(S):</strong> Hypertext Transfer Protocol (Secure)</li>
+<li><strong>IDE:</strong> Integrated Development Environment</li>
+<li><strong>JSON / JSONL:</strong> JavaScript Object Notation / JSON Lines (one JSON record per line)</li>
+<li><strong>LLM:</strong> Large Language Model</li>
+<li><strong>LoRA:</strong> Low-Rank Adaptation</li>
+<li><strong>MVP:</strong> Minimum Viable Product</li>
+<li><strong>NLP:</strong> Natural Language Processing</li>
+<li><strong>PEFT:</strong> Parameter-Efficient Fine-Tuning</li>
+<li><strong>RAVDESS:</strong> Ryerson Audio-Visual Database of Emotional Speech and Song</li>
+<li><strong>REST:</strong> Representational State Transfer</li>
+<li><strong>SDG:</strong> Sustainable Development Goal</li>
+<li><strong>SER:</strong> Speech Emotion Recognition</li>
+<li><strong>SQL:</strong> Structured Query Language (SQLite is the embedded database used here)</li>
+<li><strong>SRS:</strong> Software Requirements Specification</li>
+<li><strong>TTS:</strong> Text-to-Speech</li>
+<li><strong>UI/UX:</strong> User Interface / User Experience</li>
+<li><strong>VAD:</strong> Voice Activity Detection</li>
+<li><strong>WER:</strong> Word Error Rate</li>
+</ul>
+
+<h2>Conclusion</h2>
+<p>This report is organized into ten chapters that follow the engineering lifecycle of the emotion-aware voice agent. {{chap:01_introduction}} provides the introductory background, purpose, and key technical definitions. {{chap:02_vision}} outlines the project vision, goals, system boundaries, UN SDG alignment, and stakeholder analysis. {{chap:03_literature}} presents a literature review of real-time voice AI, SER frameworks, and multimodal fusion techniques. {{chap:04_srs}} details the Software Requirement Specifications (SRS), including functional requirements, quality attributes, use cases, interface screens, database design, and risk analysis. {{chap:05_methodology}} describes the methodology: dataset construction, perception components, policy training, the runtime flow, and the evaluation protocol. {{chap:06_design}} specifies the high-level and low-level design. {{chap:07_implementation}} documents the implementation and test cases, {{chap:08_setup}} the experimental setup, and {{chap:09_results}} the experimental results and their discussion. Finally, {{chap:10_conclusion}} concludes the first phase and sets out the plan for FYP-2. Together, these chapters move from motivation to scope, prior work, requirements, methodology, design, implementation, and evidence.</p>

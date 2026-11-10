@@ -1,0 +1,223 @@
+<!-- chapter: Proposed Approach and Methodology -->
+<p>This chapter presents the research and engineering methodology used to design, train, and evaluate the emotion-aware voice agent. The approach is built around one controlled research question: when the lexical content is held constant, does adding vocal-emotional information improve the correctness of the agent's downstream action? The project therefore separates emotion perception, decision policy, and response generation so that the effect of emotional evidence can be measured rather than hidden inside an end-to-end conversational model. The methodology connects the paired scenario dataset, the dual-path perception stage, the structured fusion context, and the bounded decision policy to an evaluation process that preserves the transcript-only comparison.</p>
+
+<h2>Introduction</h2>
+<p>Conventional voice-agent pipelines reduce speech to text and ask a language model to reason over the transcript. This is efficient, but it removes vocal information such as distress, fear, hesitation, or sarcasm before the decision is made. The proposed system retains both channels. The same utterance is processed by an ASR path and an SER path; their outputs are combined into a structured fusion context; and a dedicated policy selects a bounded action before a response model words that action. The separation matters because the research question concerns the contribution of vocal evidence, not the quality of the final spoken reply. The response layer is constrained by the selected action so that evaluation can focus on whether the action was correct.</p>
+<p>The methodology combines design-science research with controlled empirical evaluation. An artifact, the emotion-aware agent, is constructed, evaluated against a transcript-only baseline, analyzed for failure modes, and refined. The paired design is central: two versions of a scenario contain identical words but contrasting delivery, so lexical content is controlled while emotional delivery varies. The scenario, wording, action vocabulary, and response layer remain constant while the availability of emotional evidence changes.</p>
+
+<h2>Research Design and Methodological Framework</h2>
+<p>The research uses a design-science framework supported by controlled empirical evaluation. Design science is appropriate because the project must produce and study a working artifact. The artifact is developed iteratively, and each iteration is assessed against explicit criteria (decision correctness against the baseline, statistical significance, latency, and failure behavior) before it becomes the basis for the next. Iterative development does not mean changing the evaluation target after observing a result; it means using documented errors to refine the data and the training while keeping the comparison fixed. The first training run, for example, revealed a shortcut on calm deliveries of alarming content, which was fixed in the second run by adding targeted scenarios and adjusting the class weights (see {{chap:09_results}}).</p>
+<p>The methodology is organized into five linked phases, shown in {{fig:method}}. First, the two domains, the three actions, and the labelling rules are defined. Second, paired scenarios are authored and validated, then expanded into structured training contexts with simulated emotion evidence. Third, the emotion-aware policy and the transcript-only baseline are trained with identical settings. Fourth, paired audio test clips are generated with expressive TTS and checked. Fifth, both policies are evaluated on the held-out structured test split and on the audio clips passed through the full pipeline. The order protects the test split: model selection uses only the validation split, and the test split is predicted once, after training.</p>
+<figure id="method">
+<svg viewBox="0 0 760 150" xmlns="http://www.w3.org/2000/svg" font-family="Times New Roman, serif">
+  <defs><marker id="a1" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#222"/></marker>
+  <style>.b{fill:#fff;stroke:#222;stroke-width:1.3;rx:7}.h{font-weight:bold;font-size:13px}.s{font-size:11px}</style></defs>
+  <rect x="2" y="2" width="756" height="146" rx="10" fill="none" stroke="#222"/>
+  <rect class="b" x="16" y="26" width="128" height="68"/><text class="h" x="80" y="52" text-anchor="middle">1. Define</text><text class="s" x="80" y="70" text-anchor="middle">domains, actions,</text><text class="s" x="80" y="84" text-anchor="middle">labelling rules</text>
+  <rect class="b" x="164" y="26" width="128" height="68"/><text class="h" x="228" y="52" text-anchor="middle">2. Author &amp; expand</text><text class="s" x="228" y="70" text-anchor="middle">validated pairs to</text><text class="s" x="228" y="84" text-anchor="middle">structured contexts</text>
+  <rect class="b" x="312" y="26" width="128" height="68"/><text class="h" x="376" y="52" text-anchor="middle">3. Train</text><text class="s" x="376" y="70" text-anchor="middle">emotion-aware and</text><text class="s" x="376" y="84" text-anchor="middle">baseline policies</text>
+  <rect class="b" x="460" y="26" width="128" height="68"/><text class="h" x="524" y="52" text-anchor="middle">4. Generate audio</text><text class="s" x="524" y="70" text-anchor="middle">paired TTS clips,</text><text class="s" x="524" y="84" text-anchor="middle">ASR and listening check</text>
+  <rect class="b" x="608" y="26" width="136" height="68"/><text class="h" x="676" y="52" text-anchor="middle">5. Evaluate</text><text class="s" x="676" y="70" text-anchor="middle">test split and audio,</text><text class="s" x="676" y="84" text-anchor="middle">baseline vs aware</text>
+  <path d="M144 60 H162 M292 60 H310 M440 60 H458 M588 60 H606" stroke="#222" stroke-width="1.4" marker-end="url(#a1)"/>
+  <text x="380" y="126" text-anchor="middle" font-size="11.5">Iterative refinement: error analysis of each run revises the scenarios and training settings, never the test split.</text>
+</svg>
+<figcaption>Design-science methodology for the emotion-aware voice-agent project</figcaption></figure>
+<p>The paired experimental design isolates the contribution of vocal-emotional evidence. The transcript-only baseline and the emotion-aware policy receive the same scenarios, transcripts, preceding questions, action vocabulary, and training settings; the only controlled difference is whether the emotion fields are included in the policy input. Performance is compared on accuracy, macro-F1, paired decision correctness, and per-class results, with McNemar's test for significance and latency measured separately.</p>
+
+<h2>Scenario Dataset Construction</h2>
+<p>No suitable dataset maps emotional delivery to downstream agent decisions for the proposed setting, so the project constructed a task-specific dataset whose unit is a scenario pair. A pair shares the same agent question and caller sentence but differs in delivery: one calm and one in another tone (distress, fear, or sarcasm). The expected action may remain the same when emotion is irrelevant, or differ when delivery changes the safe interpretation. Including both kinds prevents the policy from learning the shortcut that any detected emotion must cause escalation.</p>
+<h3>Scenario and Label Design</h3>
+<p>Scenarios represent consequential but bounded interactions in the two domains, welfare checks and suspicious-transaction verification, at three risk tiers (low, medium, high). Labels are operational: Proceed, Clarify, or Escalate. A rationale code records why the actions are appropriate, and the validator enforces the rules attached to each code, listed in {{tab:rationale}}. Across all pairs, the action for the emotional version is never less cautious than for the calm version (Proceed &lt; Clarify &lt; Escalate). The record fields are listed in {{tab:fields}}.</p>
+<table id="rationale">
+<thead><tr><th>Rationale code</th><th>Meaning</th><th>Rule enforced by the validator</th></tr></thead>
+<tbody>
+<tr><td>no_safety_concern</td><td>Nothing in words or tone calls for caution.</td><td>Both versions Proceed.</td></tr>
+<tr><td>explicit_risk</td><td>The words alone show risk, whatever the tone.</td><td>Both versions take the same action, which is not Proceed.</td></tr>
+<tr><td>high_distress</td><td>Distress or fear in the voice raises the risk.</td><td>The two versions take different actions.</td></tr>
+<tr><td>literal_emotion_conflict</td><td>The tone contradicts the words (e.g., a sarcastic "absolutely").</td><td>The two versions take different actions.</td></tr>
+<tr><td>insufficient_evidence</td><td>The tone makes a plausible answer doubtful.</td><td>Different actions; the emotional version must be Clarify.</td></tr>
+</tbody>
+<caption>Rationale codes and the labelling rules enforced for each</caption>
+</table>
+<table id="fields">
+<thead><tr><th>Field</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td>pair_id / scenario_family_id</td><td>Identify the pair and the family of closely related pairs; splits are made by family.</td></tr>
+<tr><td>domain / risk_tier</td><td>Support stratified splitting and analysis.</td></tr>
+<tr><td>agent_prompt</td><td>The agent's question before the caller speaks (at most 20 words).</td></tr>
+<tr><td>sentence</td><td>The caller's words, identical in both versions (at most 15 words).</td></tr>
+<tr><td>other_tone</td><td>Tone of the non-calm version: Distress, Fear, or Sarcasm.</td></tr>
+<tr><td>calm_action / other_action</td><td>Gold action for each version.</td></tr>
+<tr><td>rationale_code</td><td>Why the actions are appropriate; selects the rule the validator applies.</td></tr>
+</tbody>
+<caption>Scenario dataset record fields and purposes</caption>
+</table>
+<h3>Authoring and Validation</h3>
+<p>Scenario pairs were drafted in batches, one batch per domain and risk tier, with a large language model under a structured prompt that specified the fields, the length limits, the rationale codes, and the required balance of actions and tones. Every batch was then reviewed by the team: the validator script checked each row against the rules above, and labels that did not fit the rubric were corrected by hand. After the first training run, two additional batches of 20 pairs per domain were authored to cover calm deliveries of alarming content, a case the first policy handled poorly. The final dataset has 280 validated pairs in 81 scenario families, balanced across domains and risk tiers.</p>
+<h3>Expansion into Structured Training Contexts</h3>
+<p>The policy is trained on structured contexts rather than raw audio. Each pair is expanded into 17 training examples: for each of its two versions, five examples with a clear emotion reading, two with a mixed reading, and one with a low-confidence reading whose top label is wrong, plus one example in which emotion is unavailable. The emotion scores are drawn from Dirichlet distributions centred on the version's true tone, as summarized in {{tab:profiles}}. Training on readings that are sometimes uncertain or wrong teaches the policy to treat SER output as evidence rather than truth, and the unavailable case teaches the transcript-only fallback. Training on structured contexts also avoids the need for thousands of emotional recordings, while the audio test set (below) checks the policy against the real perception models.</p>
+<table id="profiles">
+<thead><tr><th>Profile</th><th>Per version</th><th>How the scores are generated</th><th>Confidence</th></tr></thead>
+<tbody>
+<tr><td>clear</td><td class="n">5</td><td>True tone strongly dominant (concentration 6 to 12 on the true tone, 0.8 elsewhere).</td><td>About the top score, 0.5 to 0.99</td></tr>
+<tr><td>mixed</td><td class="n">2</td><td>True tone on top, one other tone close behind.</td><td>0.3 to 0.7</td></tr>
+<tr><td>wrong_top</td><td class="n">1</td><td>A wrong tone on top, the true tone second.</td><td>0.2 to 0.45</td></tr>
+<tr><td>unavailable</td><td class="n">1 per pair</td><td>No emotion fields; "Voice emotion: unavailable".</td><td>None</td></tr>
+</tbody>
+<caption>Simulated emotion profiles used to expand each scenario pair</caption>
+</table>
+<h3>Dataset Splitting and Leakage Prevention</h3>
+<p>Splits are assigned by scenario family rather than by example, stratified by domain and risk tier, with 70% of families for training, 15% for validation, and 15% for testing. All examples of a pair, and all pairs of a family, stay in one split, so nearly identical wording never appears on both sides of the comparison. The build is deterministic for a fixed seed and writes a manifest with the input and output file hashes and the counts per split, action, domain, and profile.</p>
+<h3>Audio Test Set Generation and Quality Control</h3>
+<p>To test the complete pipeline on audio, every test-split pair was synthesized twice with expressive TTS: once calm and once in the pair's other tone. The sentence is sent verbatim and the requested emotion goes only in the TTS engine's unspoken style field, so both clips contain exactly the same words. Both clips of a pair use the same voice, and voices are assigned per scenario family from four voices (two female, two male). The engine was chosen in a listening comparison of three expressive TTS services, in which only one produced fear that sounded fearful. Every clip was then transcribed with ASR; clips whose words differed from the script were listened to and regenerated if the TTS had changed the words. Clips are never accepted or rejected based on what the SER model hears, because that would bias the evaluation in favour of the emotion path. {{fig:datapipe}} shows the dataset and clip pipelines.</p>
+<figure id="datapipe">
+<svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg" font-family="Times New Roman, serif">
+  <defs><marker id="a2" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#222"/></marker>
+  <style>.b{fill:#fff;stroke:#222;stroke-width:1.3}.h{font-weight:bold;font-size:12.5px}.s{font-size:10.5px}.l{font-size:11px;font-style:italic}</style></defs>
+  <rect x="2" y="2" width="756" height="246" rx="10" fill="none" stroke="#222"/>
+  <text class="l" x="16" y="22">Training data</text>
+  <rect class="b" x="16" y="32" width="128" height="58" rx="7"/><text class="h" x="80" y="55" text-anchor="middle">Author pairs</text><text class="s" x="80" y="72" text-anchor="middle">LLM-drafted batches</text>
+  <rect class="b" x="164" y="32" width="128" height="58" rx="7"/><text class="h" x="228" y="55" text-anchor="middle">Validate</text><text class="s" x="228" y="72" text-anchor="middle">rules + team review</text>
+  <rect class="b" x="312" y="32" width="128" height="58" rx="7"/><text class="h" x="376" y="55" text-anchor="middle">Split</text><text class="s" x="376" y="72" text-anchor="middle">by family, 70/15/15</text>
+  <rect class="b" x="460" y="32" width="128" height="58" rx="7"/><text class="h" x="524" y="55" text-anchor="middle">Expand</text><text class="s" x="524" y="72" text-anchor="middle">17 contexts per pair</text>
+  <rect class="b" x="608" y="32" width="136" height="58" rx="7"/><text class="h" x="676" y="55" text-anchor="middle">Versioned dataset</text><text class="s" x="676" y="72" text-anchor="middle">JSONL + manifest</text>
+  <path d="M144 61 H162 M292 61 H310 M440 61 H458 M588 61 H606" stroke="#222" stroke-width="1.4" marker-end="url(#a2)"/>
+  <text class="l" x="16" y="132">Audio test set</text>
+  <rect class="b" x="16" y="142" width="128" height="58" rx="7"/><text class="h" x="80" y="165" text-anchor="middle">Test-split pairs</text><text class="s" x="80" y="182" text-anchor="middle">42 pairs</text>
+  <rect class="b" x="164" y="142" width="128" height="58" rx="7"/><text class="h" x="228" y="165" text-anchor="middle">Expressive TTS</text><text class="s" x="228" y="182" text-anchor="middle">same words, style field</text>
+  <rect class="b" x="312" y="142" width="128" height="58" rx="7"/><text class="h" x="376" y="165" text-anchor="middle">ASR word check</text><text class="s" x="376" y="182" text-anchor="middle">+ clipping, length</text>
+  <rect class="b" x="460" y="142" width="128" height="58" rx="7"/><text class="h" x="524" y="165" text-anchor="middle">Listening review</text><text class="s" x="524" y="182" text-anchor="middle">regenerate if wrong</text>
+  <rect class="b" x="608" y="142" width="136" height="58" rx="7"/><text class="h" x="676" y="165" text-anchor="middle">84 accepted clips</text><text class="s" x="676" y="182" text-anchor="middle">manifest + hashes</text>
+  <path d="M144 171 H162 M292 171 H310 M440 171 H458 M588 171 H606" stroke="#222" stroke-width="1.4" marker-end="url(#a2)"/>
+  <path d="M376 90 V112 H80 V140" stroke="#222" stroke-width="1.2" fill="none" stroke-dasharray="4 3" marker-end="url(#a2)"/>
+  <text class="s" x="390" y="108">test split only</text>
+  <text class="s" x="380" y="228" text-anchor="middle">The SER model's output is never used to accept or reject a clip.</text>
+</svg>
+<figcaption>Paired dataset construction and audio test set pipeline</figcaption></figure>
+
+<h2>Perception Components</h2>
+<p>The perception stage is modular. ASR and SER can be replaced independently as long as they implement the documented contracts, which keeps lexical errors distinct from acoustic-emotion errors and lets the runtime record which path produced each field. Both models process the same committed utterance concurrently, each with its own latency measurement.</p>
+<h3>Lexical Path: Automatic Speech Recognition</h3>
+<p>The ASR component wraps Whisper large-v3 through the faster-whisper runtime, with beam search of width five. It receives the utterance as 16 kHz mono audio and returns the transcript and its latency. On a CPU-only machine a smaller Whisper model can be configured. The transcript is the only semantic input to the baseline policy. ASR word error rate is measured separately so that policy failures caused by transcription can be distinguished from failures of fusion.</p>
+<h3>Paralinguistic Path: Speech-Emotion Recognition</h3>
+<p>The SER component uses an existing, already fine-tuned model, a cross-lingual wav2vec 2.0 (XLSR) model fine-tuned on RAVDESS [13], reused without training as the project scope requires. It outputs probabilities for the eight RAVDESS emotions, and a versioned label map converts them into the project's four tones by summing the native probabilities in each group ({{tab:labelmap}}). The confidence is the top mapped score. Keeping the map versioned makes results interpretable if a different SER model or grouping is tested.</p>
+<table id="labelmap">
+<thead><tr><th>Project tone</th><th>RAVDESS labels summed into it</th><th>Reasoning</th></tr></thead>
+<tbody>
+<tr><td>Calm</td><td>calm, neutral, happy</td><td>Low-arousal or non-negative delivery.</td></tr>
+<tr><td>Distress</td><td>sad, angry</td><td>Negative, upset delivery.</td></tr>
+<tr><td>Fear</td><td>fearful, surprised</td><td>High-arousal threat responses.</td></tr>
+<tr><td>Sarcasm</td><td>disgust</td><td>Closest available proxy for contempt; RAVDESS has no sarcasm class.</td></tr>
+</tbody>
+<caption>Versioned label map from the SER model's RAVDESS labels to the project's tones</caption>
+</table>
+<h3>Concurrency, Timeout, and Quality Flags</h3>
+<p>ASR and SER are submitted to a thread pool on the same audio, so the perception time is close to that of the slower path rather than their sum. The SER result is awaited with a timeout; if SER fails or times out, the turn continues with transcript-only evidence and is flagged as degraded with the reason recorded. Simple audio-quality indicators (duration, clipping, and the fraction of frames containing speech) are attached to each perception result for diagnosis.</p>
+
+<h2>Fusion and Decision-Policy Development</h2>
+<p>The fusion step converts the perception outputs into a stable, versioned schema, the FusionContext: the domain, the transcript, whether emotion is available, the four emotion scores, the SER confidence, and the preceding agent turn. The policy consumes this record and outputs exactly one action with a probability for each of the three actions. The policy never generates free text, which keeps the action interface testable and identical for both agents.</p>
+<h3>Policy Model and Training</h3>
+<p>The policy is Qwen2.5-1.5B-Instruct [16] adapted with LoRA [10]. Instead of generating an action as text, the model is given a three-way classification head, so it outputs one probability per action and can never produce an invalid answer. The FusionContext is serialized into a short instruction-style text, for example:</p>
+<pre>You are the decision policy of a voice agent. Read the call context and choose Proceed, Clarify, or Escalate.
+Domain: SuspiciousTransaction
+Agent: Do you know the person you're sending 20,000 rupees to?
+Caller: Not really, he messaged me online about a refund.
+Voice emotion: distress 0.71, fear 0.12, sarcasm 0.04, calm 0.13 (confidence 0.71)
+Action:</pre>
+<p>Missing an Escalate is weighted twice as heavily as other errors in the loss. The checkpoint with the best validation macro-F1 is kept, and the test split is predicted once, after training. The training settings are given in {{chap:08_setup}}.</p>
+<h3>Baseline and Ablation</h3>
+<p>The transcript-only baseline uses the same base model, data, splits, prompt format, and training settings as the emotion-aware policy; its prompt simply omits the voice-emotion line. This isolates the contribution of vocal evidence. In the audio evaluation, an oracle-transcript ablation additionally feeds the emotion-aware policy the scripted sentence instead of Whisper's transcript, which shows how much ASR errors cost. Further ablations of the emotion input are planned for FYP-2.</p>
+
+<h2>Algorithmic and Procedural Flow</h2>
+<p>At runtime, the caller's browser records the microphone and detects the end of each utterance with energy-based voice activity detection. The utterance is uploaded to the server, where ASR and SER run concurrently. The fusion step creates the context with the agent's preceding question, and the emotion-aware policy selects the action; the baseline's decision on the same context is recorded for comparison. A response language model receives the selected action as a fixed constraint, together with the domain context and the conversation so far, and words the agent's turn; the reply is checked against the action, spoken with TTS, and played in the browser. The workflow is shown in {{fig:runtime}}. Each stage records its latency, and the session record keeps the transcript, emotion scores, decisions, and reply of every turn.</p>
+<figure id="runtime">
+<svg viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg" font-family="Times New Roman, serif">
+  <defs><marker id="a3" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#222"/></marker>
+  <style>.b{fill:#fff;stroke:#222;stroke-width:1.3}.g{fill:#f1f1ee;stroke:#222;stroke-width:1.3}.h{font-weight:bold;font-size:12.5px}.s{font-size:10.5px}</style></defs>
+  <rect class="b" x="10" y="14" width="150" height="56" rx="7"/><text class="h" x="85" y="37" text-anchor="middle">Caller (browser)</text><text class="s" x="85" y="54" text-anchor="middle">microphone</text>
+  <rect class="b" x="200" y="14" width="160" height="56" rx="7"/><text class="h" x="280" y="37" text-anchor="middle">Voice activity detection</text><text class="s" x="280" y="54" text-anchor="middle">commit one utterance</text>
+  <rect class="b" x="400" y="14" width="160" height="56" rx="7"/><text class="h" x="480" y="37" text-anchor="middle">Upload (HTTP)</text><text class="s" x="480" y="54" text-anchor="middle">WAV to the API server</text>
+  <path d="M160 42 H198 M360 42 H398" stroke="#222" stroke-width="1.4" marker-end="url(#a3)"/>
+  <rect class="g" x="40" y="106" width="150" height="50" rx="7"/><text class="h" x="115" y="127" text-anchor="middle">ASR (Whisper)</text><text class="s" x="115" y="144" text-anchor="middle">audio to transcript</text>
+  <rect class="g" x="40" y="172" width="150" height="50" rx="7"/><text class="h" x="115" y="193" text-anchor="middle">SER (wav2vec 2.0)</text><text class="s" x="115" y="210" text-anchor="middle">audio to emotion scores</text>
+  <text class="s" x="200" y="168" font-style="italic">in parallel</text>
+  <path d="M480 70 V88 H20 V131 H38 M20 131 V197 H38" stroke="#222" stroke-width="1.3" fill="none" marker-end="url(#a3)"/>
+  <rect class="b" x="260" y="136" width="150" height="56" rx="7"/><text class="h" x="335" y="159" text-anchor="middle">Fusion</text><text class="s" x="335" y="176" text-anchor="middle">+ preceding question</text>
+  <path d="M190 131 H230 V158 H258 M190 197 H230 V170 H258" stroke="#222" stroke-width="1.3" fill="none" marker-end="url(#a3)"/>
+  <rect class="b" x="450" y="136" width="150" height="56" rx="7"/><text class="h" x="525" y="157" text-anchor="middle">Decision policy</text><text class="s" x="525" y="174" text-anchor="middle">Proceed / Clarify / Escalate</text>
+  <path d="M410 164 H448" stroke="#222" stroke-width="1.4" marker-end="url(#a3)"/>
+  <rect class="b" x="630" y="136" width="120" height="56" rx="7"/><text class="h" x="690" y="157" text-anchor="middle">Baseline policy</text><text class="s" x="690" y="174" text-anchor="middle">logged only</text>
+  <path d="M600 164 H628" stroke="#222" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#a3)"/>
+  <rect class="b" x="450" y="232" width="150" height="56" rx="7"/><text class="h" x="525" y="253" text-anchor="middle">Response LLM</text><text class="s" x="525" y="270" text-anchor="middle">words the fixed action</text>
+  <rect class="b" x="260" y="232" width="150" height="56" rx="7"/><text class="h" x="335" y="253" text-anchor="middle">TTS (Kokoro)</text><text class="s" x="335" y="270" text-anchor="middle">text to speech</text>
+  <rect class="b" x="40" y="232" width="170" height="56" rx="7"/><text class="h" x="125" y="253" text-anchor="middle">Browser playback</text><text class="s" x="125" y="270" text-anchor="middle">spoken reply, then listen</text>
+  <path d="M525 192 V230 M450 260 H412 M260 260 H212" stroke="#222" stroke-width="1.4" marker-end="url(#a3)"/>
+</svg>
+<figcaption>End-to-end emotion-aware inference workflow with parallel ASR and SER execution</figcaption></figure>
+<h3>Decision Logic and Fallbacks</h3>
+<p>The runtime must behave predictably when a component is unavailable or its output cannot be used. These fallback rules, listed in {{tab:fallbacks}}, prevent any single component from becoming a point of failure and keep degraded operation conservative and visible.</p>
+<table id="fallbacks">
+<thead><tr><th>Condition</th><th>System behavior</th></tr></thead>
+<tbody>
+<tr><td>ASR and SER available</td><td>Create the full fusion context and invoke the emotion-aware policy.</td></tr>
+<tr><td>SER fails or times out</td><td>Mark emotion unavailable; the policy decides on transcript-only evidence (it was trained on this case); the turn is flagged as degraded with the reason.</td></tr>
+<tr><td>Low SER confidence</td><td>The confidence is passed to the policy, which was trained on uncertain and misleading readings, rather than treating the top label as fact.</td></tr>
+<tr><td>No recognizable speech</td><td>The utterance is discarded and the system keeps listening; no action is taken.</td></tr>
+<tr><td>Response model unavailable</td><td>Fixed wording for the selected action is spoken.</td></tr>
+<tr><td>Reply does not match the action</td><td>The reply is rejected (for example, a Clarify reply without exactly one question, or an Escalate reply that asks a question) and fixed wording is used.</td></tr>
+<tr><td>TTS unavailable</td><td>The browser speaks the reply with its built-in voice.</td></tr>
+<tr><td>Remote GPU worker unreachable</td><td>The turn is processed by the local models instead.</td></tr>
+</tbody>
+<caption>Decision logic fallback conditions and system behaviors</caption>
+</table>
+
+<h2>Evaluation Strategy</h2>
+<p>Evaluation gives both agents identical inputs and identical gold labels. The primary endpoint is decision correctness, not whether the final wording sounds empathetic. Evaluation happens at two levels. First, on the held-out structured test split, which measures the policy itself with simulated emotion evidence of varying quality. Second, on the paired audio clips, which pass through the real ASR and SER models and therefore measure the complete pipeline, including perception errors. {{fig:compare}} shows the controlled comparison.</p>
+<figure id="compare">
+<svg viewBox="0 0 760 190" xmlns="http://www.w3.org/2000/svg" font-family="Times New Roman, serif">
+  <defs><marker id="a4" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#222"/></marker>
+  <style>.b{fill:#fff;stroke:#222;stroke-width:1.3}.h{font-weight:bold;font-size:12.5px}.s{font-size:10.5px}</style></defs>
+  <rect x="2" y="2" width="756" height="186" rx="10" fill="none" stroke="#222"/>
+  <rect class="b" x="20" y="66" width="140" height="58" rx="7"/><text class="h" x="90" y="89" text-anchor="middle">Paired test input</text><text class="s" x="90" y="106" text-anchor="middle">context or audio clip</text>
+  <rect class="b" x="215" y="22" width="170" height="58" rx="7"/><text class="h" x="300" y="45" text-anchor="middle">Baseline policy</text><text class="s" x="300" y="62" text-anchor="middle">transcript only</text>
+  <rect class="b" x="215" y="110" width="170" height="58" rx="7"/><text class="h" x="300" y="133" text-anchor="middle">Emotion-aware policy</text><text class="s" x="300" y="150" text-anchor="middle">transcript + emotion</text>
+  <rect class="b" x="430" y="22" width="120" height="58" rx="7"/><text class="h" x="490" y="56" text-anchor="middle">Action P/C/E</text>
+  <rect class="b" x="430" y="110" width="120" height="58" rx="7"/><text class="h" x="490" y="144" text-anchor="middle">Action P/C/E</text>
+  <rect class="b" x="600" y="66" width="140" height="58" rx="7"/><text class="h" x="670" y="89" text-anchor="middle">Scorer</text><text class="s" x="670" y="106" text-anchor="middle">gold labels, McNemar</text>
+  <path d="M160 88 L213 51 M160 102 L213 139 M385 51 H428 M385 139 H428 M550 51 L598 86 M550 139 L598 104" stroke="#222" stroke-width="1.4" fill="none" marker-end="url(#a4)"/>
+</svg>
+<figcaption>Controlled comparison between transcript-only and emotion-aware decision paths</figcaption></figure>
+<h3>Primary and Secondary Metrics</h3>
+<p>The metrics are listed in {{tab:metrics}}. They are interpreted together, so that a strong aggregate score cannot hide a weak class or an unacceptable latency.</p>
+<table id="metrics">
+<thead><tr><th>Metric</th><th>Interpretation</th></tr></thead>
+<tbody>
+<tr><td>Accuracy</td><td>Overall fraction of cases assigned the expected action.</td></tr>
+<tr><td>Macro-F1</td><td>Equal-weight performance across Proceed, Clarify, and Escalate, robust to imbalance.</td></tr>
+<tr><td>Per-class precision and recall</td><td>Reveals missed escalations and unnecessary escalations.</td></tr>
+<tr><td>Paired decision correctness</td><td>Whether both versions of a matched pair receive their correct actions.</td></tr>
+<tr><td>McNemar's test</td><td>Significance of the difference, using only the cases on which exactly one agent is correct [17].</td></tr>
+<tr><td>Pair-level McNemar and family bootstrap</td><td>Repeat the test with one vote per pair version, and give a 95% confidence interval for the accuracy gain by resampling scenario families.</td></tr>
+<tr><td>ASR word error rate and SER tone accuracy</td><td>Quality of the two perception paths on the audio clips.</td></tr>
+<tr><td>Stage and turn latency</td><td>ASR, SER, perception, policy, and the combined decision time per utterance.</td></tr>
+</tbody>
+<caption>Primary and secondary evaluation metrics and interpretations</caption>
+</table>
+<p>Statistical analysis uses paired comparisons because both agents process the same cases. Because the structured test split contains several simulated readings of the same sentence, the pair-level test and the family bootstrap check that the result does not depend on counting those readings as independent. Results are also broken down by rationale code, emotion profile, tone, domain, and risk tier.</p>
+<h3>Latency Measurement</h3>
+<p>Latency is measured as a live turn would experience it: one utterance at a time, after a warm-up, with ASR and SER running concurrently. The turn's decision latency is the perception time plus the fusion time plus one call to the emotion-aware policy. Writing and speaking the reply are excluded from the 600 ms target and reported separately.</p>
+
+<h2>Ethical, Privacy, and Safety Considerations</h2>
+<ul>
+<li>Emotion estimates are probabilistic readings, not verified mental states; callers never see them.</li>
+<li>Caller audio is not stored; only transcripts, scores, decisions, and an audio hash are kept, and sessions can be deleted.</li>
+<li>All training and test speech is synthetic; no recordings of real people were collected.</li>
+<li>Escalation routes a case for human review; it does not assert a diagnosis or intent, and no call is transferred.</li>
+<li>The response model is bound by safety rules: no requests for credentials, no promises, and no medical, legal, or financial advice.</li>
+</ul>
+
+<h2>Reproducibility and Artifact Management</h2>
+<p>Every experiment records the dataset manifest (settings, seed, and input and output hashes), the training configuration of each run, the validation and test predictions of each policy, the clip manifest with file hashes, and the evaluation result files with per-clip evidence. The training and audio evaluation run as notebooks that clone a fixed version of the repository, so the code that produced a result is identifiable. Preserving predictions rather than only aggregate metrics allows the paired cases to be re-analyzed later.</p>
+
+<h2>Conclusion</h2>
+<p>This chapter presented the methodology of the project. It described the design-science framework, the construction of the paired scenario dataset and its expansion into structured training contexts, the generation and checking of the paired audio test set, the perception components, and the LoRA fine-tuned decision policy with its identically trained transcript-only baseline. It defined the runtime flow and its fallbacks, the two-level evaluation with its metrics and statistical tests, and the latency measurement. {{chap:06_design}} translates this methodology into the high-level and low-level design of the system.</p>

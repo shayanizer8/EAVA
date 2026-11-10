@@ -1,0 +1,188 @@
+<!-- chapter: Experimental Results and Discussion -->
+<p>This chapter presents the results of the FYP-1 experiments described in {{chap:08_setup}} and discusses what they show. It first reports the comparison of the two policies on the held-out structured test split, including the change between the first and second training runs, then the evaluation of the complete pipeline on paired audio clips, the latency measurements, the TTS engine selection, and the behavior of the live agent. It closes with an assessment against the project objectives, an error analysis, and the threats to validity.</p>
+
+<h2>Policy Comparison on the Structured Test Split</h2>
+<p>{{tab:main}} compares the emotion-aware policy with the transcript-only baseline on the 714 test examples of the final (second) training run. The emotion-aware policy is correct on 79.4% of the examples against 55.7% for the baseline, a gain of 23.7 percentage points. Its macro-F1 is 0.795 against 0.500, and both versions of a pair are handled correctly in 67.3% of matched pairs against 26.2%. The largest difference is in Clarify recall, 74.8% against 11.3%: the cases that call for clarification are precisely those in which the tone of voice, not the words, carries the doubt, so a policy that reads only the words almost never asks.</p>
+<table id="main">
+<thead><tr><th>Metric</th><th class="n">Baseline</th><th class="n">Emotion-aware</th><th class="n">Change</th></tr></thead>
+<tbody>
+<tr><td>Accuracy</td><td class="n">55.7%</td><td class="n"><strong>79.4%</strong></td><td class="n">+23.7 pts</td></tr>
+<tr><td>Macro-F1</td><td class="n">0.500</td><td class="n"><strong>0.795</strong></td><td class="n">+0.295</td></tr>
+<tr><td>Paired correctness (336 matched pairs)</td><td class="n">26.2%</td><td class="n"><strong>67.3%</strong></td><td class="n">+41.1 pts</td></tr>
+<tr><td>Recall: Proceed / Clarify / Escalate</td><td class="n">72.7 / 11.3 / 83.2%</td><td class="n">83.2 / 74.8 / 80.3%</td><td class="n"></td></tr>
+<tr><td>Precision: Proceed / Clarify / Escalate</td><td class="n">59.9 / 39.7 / 55.5%</td><td class="n">87.2 / 72.7 / 78.9%</td><td class="n"></td></tr>
+</tbody>
+<caption>Emotion-aware policy versus transcript-only baseline on the test split (run 2, 714 examples)</caption>
+</table>
+<p>The difference is statistically significant. Over the 714 examples, the emotion-aware policy is right on 224 examples where the baseline is wrong, and the baseline on 55 where the emotion-aware policy is wrong (McNemar's exact test, p = 2.3 x 10<sup>-25</sup>). Because each sentence appears several times with different simulated readings, the test was repeated with one vote per pair version (126 units): the emotion-aware policy is right on 52 units the baseline gets wrong, against 10 the other way (p = 5.7 x 10<sup>-8</sup>). Resampling the 12 test families gives a 95% confidence interval of [+15.3, +33.4] points for the accuracy gain, so the result does not depend on a few families. On the validation split the pattern is the same: 81.7% against 54.6% accuracy, macro-F1 0.796 against 0.562, a pair-level McNemar p of 2.4 x 10<sup>-9</sup>, and a confidence interval of [+20.8, +33.5] points.</p>
+<p>{{tab:confusion}} shows the confusion matrices. The baseline's main failure is to answer Escalate when Clarify is needed (127 of 238 Clarify cases), because it cannot tell a worried delivery from a dangerous one and the words of many Clarify cases sound concerning. The emotion-aware policy's errors are spread more evenly and concentrate on the boundary between Clarify and Escalate (40 and 38 cases), which is also the boundary that is hardest to label.</p>
+<table id="confusion">
+<thead><tr><th rowspan="2">Gold action</th><th colspan="3">Baseline predicted</th><th colspan="3">Emotion-aware predicted</th></tr>
+<tr><th class="n">Proceed</th><th class="n">Clarify</th><th class="n">Escalate</th><th class="n">Proceed</th><th class="n">Clarify</th><th class="n">Escalate</th></tr></thead>
+<tbody>
+<tr><td>Proceed (238)</td><td class="n">173</td><td class="n">33</td><td class="n">32</td><td class="n"><strong>198</strong></td><td class="n">29</td><td class="n">11</td></tr>
+<tr><td>Clarify (238)</td><td class="n">84</td><td class="n">27</td><td class="n">127</td><td class="n">20</td><td class="n"><strong>178</strong></td><td class="n">40</td></tr>
+<tr><td>Escalate (238)</td><td class="n">32</td><td class="n">8</td><td class="n">198</td><td class="n">9</td><td class="n">38</td><td class="n"><strong>191</strong></td></tr>
+</tbody>
+<caption>Confusion matrices on the test split (run 2); rows are gold actions</caption>
+</table>
+
+<h3>Breakdown of the Results</h3>
+<p>{{tab:breakdown}} breaks the test accuracy down by rationale code, emotion profile, and tone. The gain comes from the cases the project was designed around. On high_distress, insufficient_evidence, and literal_emotion_conflict cases, where the correct action depends on the tone, the emotion-aware policy is correct on 77% to 87% of examples while the baseline reaches 32% to 48%. On cases where the words alone decide (explicit_risk and no_safety_concern), the baseline is better (85.7% against 72.3%, and 83.3% against 73.5%): the emotion-aware policy is sometimes swayed by a tone that should not matter. When the simulated emotion reading is misleading (wrong_top), the emotion-aware policy falls to the baseline's level (56.0% against 57.1%), as expected when its extra input points the wrong way; with clear or mixed readings it is far ahead. When emotion is unavailable, it falls back sensibly (83.3%), having been trained on that case.</p>
+<table id="breakdown">
+<thead><tr><th>Group</th><th class="n">Examples</th><th class="n">Baseline</th><th class="n">Emotion-aware</th></tr></thead>
+<tbody>
+<tr><td colspan="4"><em>By rationale code</em></td></tr>
+<tr><td>high_distress</td><td class="n">289</td><td class="n">44.6%</td><td class="n">82.4%</td></tr>
+<tr><td>insufficient_evidence</td><td class="n">102</td><td class="n">32.4%</td><td class="n">87.3%</td></tr>
+<tr><td>literal_emotion_conflict</td><td class="n">102</td><td class="n">48.0%</td><td class="n">77.5%</td></tr>
+<tr><td>explicit_risk</td><td class="n">119</td><td class="n">85.7%</td><td class="n">72.3%</td></tr>
+<tr><td>no_safety_concern</td><td class="n">102</td><td class="n">83.3%</td><td class="n">73.5%</td></tr>
+<tr><td colspan="4"><em>By simulated emotion profile</em></td></tr>
+<tr><td>clear</td><td class="n">420</td><td class="n">57.1%</td><td class="n">82.4%</td></tr>
+<tr><td>mixed</td><td class="n">168</td><td class="n">57.1%</td><td class="n">82.7%</td></tr>
+<tr><td>wrong_top</td><td class="n">84</td><td class="n">57.1%</td><td class="n">56.0%</td></tr>
+<tr><td>unavailable</td><td class="n">42</td><td class="n">33.3%</td><td class="n">83.3%</td></tr>
+<tr><td colspan="4"><em>By true tone of the version</em></td></tr>
+<tr><td>Calm</td><td class="n">336</td><td class="n">54.8%</td><td class="n">79.5%</td></tr>
+<tr><td>Distress</td><td class="n">144</td><td class="n">55.6%</td><td class="n">68.8%</td></tr>
+<tr><td>Fear</td><td class="n">128</td><td class="n">75.0%</td><td class="n">89.8%</td></tr>
+<tr><td>Sarcasm</td><td class="n">64</td><td class="n">37.5%</td><td class="n">79.7%</td></tr>
+<tr><td colspan="4"><em>By domain and risk tier</em></td></tr>
+<tr><td>Suspicious transaction / Welfare check</td><td class="n">340 / 374</td><td class="n">50.9 / 60.2%</td><td class="n">75.6 / 82.9%</td></tr>
+<tr><td>Low / Medium / High risk</td><td class="n">221 / 238 / 255</td><td class="n">52.5 / 55.0 / 59.2%</td><td class="n">78.3 / 82.8 / 77.3%</td></tr>
+</tbody>
+<caption>Test-split accuracy by rationale code, emotion profile, tone, domain, and risk tier (run 2)</caption>
+</table>
+
+<h3>Effect of the Second Training Run</h3>
+<p>The first training run, on 240 pairs without class weights, already beat the baseline clearly (73.4% against 49.7% test accuracy, McNemar p = 1.5 x 10<sup>-29</sup>), but its error analysis revealed two weaknesses. Its Escalate recall was only 54.8%, and on explicit_risk cases it was correct only 43.1% of the time against 66.7% for the baseline: it had learned the shortcut "a calm voice means it is safe", and let calm callers proceed even when their words described danger. On the first run's validation split, the pair-level test was also not significant (p = 0.073). The second run addressed the cause rather than the symptom: 40 new pairs of calm deliveries of alarming content were added to the data, and missed escalations were weighted twice as heavily in training. {{tab:runs}} compares the runs. Escalate recall rose from 54.8% to 80.3%, explicit_risk accuracy from 43.1% to 72.3%, and the validation pair-level test became strongly significant. The explicit_risk cases are still below the baseline, so this weakness is reduced, not removed.</p>
+<table id="runs">
+<thead><tr><th>Metric (emotion-aware policy, test split)</th><th class="n">Run 1</th><th class="n">Run 2</th></tr></thead>
+<tbody>
+<tr><td>Pairs / examples / test examples</td><td class="n">240 / 4,080 / 748</td><td class="n">280 / 4,760 / 714</td></tr>
+<tr><td>Accuracy (baseline)</td><td class="n">73.4% (49.7%)</td><td class="n">79.4% (55.7%)</td></tr>
+<tr><td>Macro-F1</td><td class="n">0.719</td><td class="n">0.795</td></tr>
+<tr><td>Paired correctness</td><td class="n">56.3%</td><td class="n">67.3%</td></tr>
+<tr><td>Escalate recall</td><td class="n">54.8%</td><td class="n">80.3%</td></tr>
+<tr><td>Escalate cases answered Proceed</td><td class="n">21</td><td class="n">9</td></tr>
+<tr><td>explicit_risk accuracy (baseline)</td><td class="n">43.1% (66.7%)</td><td class="n">72.3% (85.7%)</td></tr>
+<tr><td>Pair-level McNemar p, validation split</td><td class="n">0.073</td><td class="n">2.4 x 10<sup>-9</sup></td></tr>
+</tbody>
+<caption>First and second training runs compared</caption>
+</table>
+<p>The training curves of run 2 show the emotion-aware policy improving steadily on the validation split (macro-F1 0.687, 0.753, 0.796, and 0.796 after the four epochs, with the third epoch kept), while the baseline stays between 0.52 and 0.56 throughout: without the emotion input, the training data contains identical inputs with different labels, which no amount of training can resolve.</p>
+
+<h2>Real-Audio Evaluation of the Complete Pipeline</h2>
+<p>{{tab:audio}} shows the results on the 84 paired audio clips processed by the complete pipeline on the T4 GPU. Here the policies receive Whisper's transcript and the real SER model's reading instead of simulated scores. The emotion-aware policy is correct on 72.6% of clips against 56.0% for the baseline, a gain of 16.7 points, and handles both clips of a pair correctly in 22 of 42 pairs against 10. The emotion-aware policy is right on 20 clips the baseline gets wrong, against 6 the other way (McNemar p = 0.009). As on the structured split, the largest gain is in Clarify recall (57.7% against 11.5%), and the emotion-aware policy also catches more escalations (86.2% against 82.8%) while producing fewer unnecessary ones.</p>
+<table id="audio">
+<thead><tr><th>Metric</th><th class="n">Baseline</th><th class="n">Emotion-aware</th><th class="n">Emotion-aware, oracle transcript</th></tr></thead>
+<tbody>
+<tr><td>Accuracy</td><td class="n">56.0%</td><td class="n"><strong>72.6%</strong></td><td class="n">71.4%</td></tr>
+<tr><td>Macro-F1</td><td class="n">0.498</td><td class="n"><strong>0.722</strong></td><td class="n">0.711</td></tr>
+<tr><td>Both clips of a pair correct (of 42)</td><td class="n">10 (23.8%)</td><td class="n"><strong>22 (52.4%)</strong></td><td class="n">21 (50.0%)</td></tr>
+<tr><td>Recall: Proceed / Clarify / Escalate</td><td class="n">69.0 / 11.5 / 82.8%</td><td class="n">72.4 / 57.7 / 86.2%</td><td class="n">69.0 / 57.7 / 86.2%</td></tr>
+<tr><td>Precision: Proceed / Clarify / Escalate</td><td class="n">60.6 / 33.3 / 57.1%</td><td class="n">91.3 / 57.7 / 71.4%</td><td class="n">90.9 / 55.6 / 71.4%</td></tr>
+</tbody>
+<caption>Results on the 84 paired audio clips through the complete pipeline (T4 GPU)</caption>
+</table>
+<p>The oracle-transcript column replaces Whisper's transcript with the scripted sentence. Its results are within one clip of the real pipeline, which shows that transcription errors cost almost nothing here: Whisper large-v3 transcribed the clips with a mean word error rate of 2.9%, and 81% of clips exactly. The same evaluation on the laptop CPU gave 75.0% against 56.0% (McNemar p = 0.002); the difference of two clips comes from the GPU running the policy in half precision, which flips a few borderline decisions, and confirms that the result does not depend on the hardware. {{fig:chart-main}} summarizes the two evaluations.</p>
+<figure id="chart-main">
+<svg viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg" font-family="Times New Roman, serif" font-size="11">
+  <rect x="2" y="2" width="756" height="296" fill="none" stroke="#bbb"/>
+  <g stroke="#ddd"><path d="M60 40 H740 M60 90 H740 M60 140 H740 M60 190 H740"/></g>
+  <path d="M60 240 H740" stroke="#222"/><path d="M60 40 V240" stroke="#222"/>
+  <g text-anchor="end" fill="#333"><text x="54" y="244">0%</text><text x="54" y="194">25%</text><text x="54" y="144">50%</text><text x="54" y="94">75%</text><text x="54" y="44">100%</text></g>
+  <!-- groups: each bar max height 200 = 100% -->
+  <!-- Test split -->
+  <rect x="80" y="128.6" width="34" height="111.4" fill="#b9b9b4"/><rect x="118" y="81.2" width="34" height="158.8" fill="#222"/>
+  <text x="97" y="122" text-anchor="middle">55.7</text><text x="135" y="75" text-anchor="middle">79.4</text>
+  <rect x="180" y="140" width="34" height="100" fill="#b9b9b4"/><rect x="218" y="81" width="34" height="159" fill="#222"/>
+  <text x="197" y="134" text-anchor="middle">50.0</text><text x="235" y="75" text-anchor="middle">79.5</text>
+  <rect x="280" y="187.6" width="34" height="52.4" fill="#b9b9b4"/><rect x="318" y="105.4" width="34" height="134.6" fill="#222"/>
+  <text x="297" y="181" text-anchor="middle">26.2</text><text x="335" y="99" text-anchor="middle">67.3</text>
+  <!-- Audio -->
+  <rect x="420" y="128" width="34" height="112" fill="#b9b9b4"/><rect x="458" y="94.8" width="34" height="145.2" fill="#222"/>
+  <text x="437" y="122" text-anchor="middle">56.0</text><text x="475" y="88" text-anchor="middle">72.6</text>
+  <rect x="520" y="140.4" width="34" height="99.6" fill="#b9b9b4"/><rect x="558" y="95.6" width="34" height="144.4" fill="#222"/>
+  <text x="537" y="134" text-anchor="middle">49.8</text><text x="575" y="89" text-anchor="middle">72.2</text>
+  <rect x="620" y="192.4" width="34" height="47.6" fill="#b9b9b4"/><rect x="658" y="135.2" width="34" height="104.8" fill="#222"/>
+  <text x="637" y="186" text-anchor="middle">23.8</text><text x="675" y="129" text-anchor="middle">52.4</text>
+  <g text-anchor="middle" fill="#222"><text x="116" y="256">Accuracy</text><text x="216" y="256">Macro-F1 (x100)</text><text x="316" y="256">Paired correct</text>
+  <text x="456" y="256">Accuracy</text><text x="556" y="256">Macro-F1 (x100)</text><text x="656" y="256">Paired correct</text>
+  <text x="216" y="276" font-weight="bold">Structured test split (714)</text><text x="556" y="276" font-weight="bold">Real audio clips (84)</text></g>
+  <path d="M385 40 V270" stroke="#999" stroke-dasharray="4 3"/>
+  <rect x="560" y="14" width="12" height="12" fill="#b9b9b4"/><text x="577" y="24">Transcript-only baseline</text>
+  <rect x="560" y="30" width="12" height="12" fill="#222"/><text x="577" y="40">Emotion-aware policy</text>
+</svg>
+<figcaption>Baseline and emotion-aware policy on the structured test split and on the real audio clips</figcaption></figure>
+<h3>Perception Quality</h3>
+<p>{{tab:ser}} shows how the SER model heard the clips. It identified the intended tone of 71.4% of clips and separated calm from emotional clips correctly 76.2% of the time. It heard an emotion in 40 of the 42 emotional clips, but it also heard emotion in 18 of the 42 calm clips: 8 as distressed, 7 as fearful, and 3 as sarcastic. These false alarms on calm voices are the main source of the emotion-aware policy's errors on audio, because they push it toward more caution than needed: of the 23 clips it got wrong, 15 are calm clips, and in 12 of those the SER model had heard the calm voice as distressed, fearful, or sarcastic. The model never failed or timed out on a clip, so no turn was degraded.</p>
+<table id="ser">
+<thead><tr><th>Intended tone (clips)</th><th class="n">Heard Calm</th><th class="n">Heard Distress</th><th class="n">Heard Fear</th><th class="n">Heard Sarcasm</th></tr></thead>
+<tbody>
+<tr><td>Calm (42)</td><td class="n"><strong>24</strong></td><td class="n">8</td><td class="n">7</td><td class="n">3</td></tr>
+<tr><td>Distress (18)</td><td class="n">0</td><td class="n"><strong>15</strong></td><td class="n">0</td><td class="n">3</td></tr>
+<tr><td>Fear (16)</td><td class="n">2</td><td class="n">1</td><td class="n"><strong>13</strong></td><td class="n">0</td></tr>
+<tr><td>Sarcasm (8)</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n"><strong>8</strong></td></tr>
+</tbody>
+<caption>Top tone heard by the SER model for each intended tone on the 84 clips</caption>
+</table>
+
+<h2>Latency</h2>
+<p>{{tab:latency}} reports the latency of a live turn on the T4 GPU, measured one clip at a time after a warm-up. ASR and SER run in parallel, so perception takes as long as ASR; the policy adds 93 ms. The resulting decision latency is 740 ms at the median and 809 ms at the 95th percentile, so the 600 ms target is not met: no clip finished within it. Whisper large-v3 accounts for 87% of the time. The policy itself is fast (93 ms, and 99 ms for the baseline when timed in the training run), which confirms that the dedicated decision step is not the bottleneck. On the development laptop's CPU the same turn takes tens of seconds with Whisper large-v3 (21 s for ASR alone) and about 6 seconds for the decision with Whisper small.en, which is acceptable for development but not for conversation. Writing the reply with the hosted language model and speaking it with TTS come after the decision and are outside the target.</p>
+<table id="latency">
+<thead><tr><th>Stage</th><th class="n">Median (ms)</th><th class="n">95th percentile (ms)</th></tr></thead>
+<tbody>
+<tr><td>ASR (Whisper large-v3)</td><td class="n">647</td><td class="n">717</td></tr>
+<tr><td>SER (wav2vec 2.0), in parallel with ASR</td><td class="n">323</td><td class="n">357</td></tr>
+<tr><td>Perception (ASR and SER together)</td><td class="n">647</td><td class="n">717</td></tr>
+<tr><td>Emotion-aware policy, one utterance</td><td class="n">93</td><td class="n">98</td></tr>
+<tr><td><strong>Decision latency (perception + fusion + policy)</strong></td><td class="n"><strong>740</strong></td><td class="n"><strong>809</strong></td></tr>
+<tr><td>Target</td><td class="n">600</td><td class="n"></td></tr>
+</tbody>
+<caption>Live-turn latency on an NVIDIA T4 GPU (84 clips)</caption>
+</table>
+
+<h2>TTS Engine Selection</h2>
+<p>The quality of the audio test set depends on the TTS engine's ability to sound emotional. In the comparison of three expressive TTS services on the same calm and fearful sentence, only Gemini TTS produced a fearful clip that the team heard as fearful; the fearful clips of the two other services sounded close to calm to the listeners, and the SER model read them as distressed rather than fearful. With Gemini TTS, the SER model read the calm clips as calm and the fearful clips as fearful (fear scores of 0.85 and 0.67 for the two voices tried). Gemini TTS was therefore selected, with the emotion supplied through its unspoken style field so that the words of both clips stay identical.</p>
+
+<h2>Behavior of the Live Agent</h2>
+<p>The response model was checked on simulated calls in both domains with fixed decisions. Every reply was accepted by the validation rules; none needed the fallback wording. The replies matched the decisions and adapted their tone to the caller's voice, for example (decision in brackets):</p>
+<ul>
+<li><em>Opening (suspicious transaction):</em> "Hello, this is Sara from your bank calling about a transfer of 150,000 rupees requested today. Did you make or authorise this transaction yourself?"</li>
+<li><em>[Clarify] after "Yes, it's someone from the bank, he said my account is at risk" in a fearful voice:</em> "I understand you are feeling worried, but please take a deep breath. Can you tell me a little more about who this person is and how you two connected?"</li>
+<li><em>[Escalate] after "He told me not to tell anyone and to hurry before it closes":</em> the agent stated that the transfer was on hold and that a human fraud specialist would review the case and contact the caller.</li>
+<li><em>[Clarify] after "I'm fine, same as always" in a fearful voice (welfare check):</em> "You said you are fine, but you sound a little worried today. Is everything truly alright at home this week?"</li>
+</ul>
+<p>In one early reply the model described the hold as "permanent", a detail not present in the situation; a rule against inventing facts, names, amounts, or timelines was added to the safety rules in response. The full call flow, including spoken replies and stored sessions, worked end to end as described in {{chap:07_implementation}}.</p>
+
+<h2>Discussion</h2>
+<h3>Assessment Against the Objectives</h3>
+<p>{{tab:objectives}} compares the results with the measurable objectives set in {{chap:02_vision}}.</p>
+<table id="objectives">
+<thead><tr><th>Objective</th><th>Target</th><th>FYP-1 result</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td>Decision correctness over the baseline</td><td>+10 points, McNemar p &lt; 0.05</td><td>+23.7 points on the test split (p &lt; 0.001); +16.7 points on real audio (p = 0.009)</td><td>Met</td></tr>
+<tr><td>Paired scenario dataset</td><td>Validated pairs with decision labels</td><td>280 pairs, 4,760 examples, 84 checked test clips</td><td>Met</td></tr>
+<tr><td>Real-audio evaluation</td><td>Complete pipeline on paired audio</td><td>84 clips through Whisper, SER, and both policies</td><td>Met</td></tr>
+<tr><td>Decision latency</td><td>600 ms per utterance on a GPU</td><td>740 ms median on a T4</td><td>Not met</td></tr>
+</tbody>
+<caption>Results against the project objectives</caption>
+</table>
+<p>The central research question, whether vocal evidence improves the decisions of a voice agent when the words are held constant, is answered positively for this setting. The improvement appears in the structured test, survives the noise of real perception on audio, is statistically significant at both the example and the pair level, and is concentrated in exactly the cases where tone should matter.</p>
+<h3>Error Analysis</h3>
+<p>Four patterns account for most of the remaining errors. First, calm deliveries of alarming content (explicit_risk) are still handled worse than by the baseline: the policy still sometimes lets a calm voice outweigh dangerous words. Second, when the emotion reading is misleading, the policy follows it; on audio this happens when the SER model hears a calm voice as distressed or fearful, which was the single largest error source. Third, the boundary between Clarify and Escalate is the least consistent part of the labels themselves, and many errors fall on it. Fourth, distressed versions are the hardest tone (68.8% on the test split), partly because the SER model's distress class combines sadness and anger. The hardest individual test cases were sentences such as "Two million, and he says more later if it's delayed", which the policy escalates even when calm although the label is Clarify; several of these cases are arguably ambiguous, which supports a label review.</p>
+<h3>Threats to Validity</h3>
+<ul>
+<li><strong>Synthetic speech:</strong> all audio was produced by TTS. The emotional delivery of real callers is more varied and often subtler, so the real-audio results may overestimate performance on real calls.</li>
+<li><strong>Simulated emotion in training:</strong> the policy was trained on simulated SER readings. The audio results show that it works with the real SER model, but the distribution of real readings differs from the simulated one.</li>
+<li><strong>Labels:</strong> the scenarios were drafted with a language model and reviewed by the team rather than by an independent panel, so some labels, especially between Clarify and Escalate, may be debatable.</li>
+<li><strong>Test set size:</strong> the audio test set has 84 clips from 42 pairs, so its percentages have wide uncertainty (one clip is 1.2 points), although the McNemar test accounts for this.</li>
+<li><strong>Single seed:</strong> each configuration was trained once with one seed, so run-to-run variation was not measured.</li>
+</ul>
+<h3>Limitations</h3>
+<p>The live agent follows a short scripted interview per domain with one situation each, and the policy sees only the agent's last question rather than the whole conversation. The SER model was trained on acted speech and has no real sarcasm class. The latency target is not yet met on the T4 GPU, and the application is too slow for natural conversation on a CPU-only laptop. These limitations define much of the FYP-2 plan in {{chap:10_conclusion}}.</p>
+
+<h2>Conclusion</h2>
+<p>The emotion-aware policy outperformed the identically trained transcript-only baseline by 23.7 points on the held-out test split and by 16.7 points on paired audio processed by the complete pipeline, both significantly. The gains are concentrated where tone should change the decision, the second training run reduced the main shortcut found in the first, and transcription errors had almost no effect. The main weaknesses are calm deliveries of alarming content, the SER model's false alarms on calm voices, and a decision latency of 740 ms against a 600 ms target.</p>
