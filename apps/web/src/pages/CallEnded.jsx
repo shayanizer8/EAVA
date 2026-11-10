@@ -14,7 +14,11 @@ export default function CallEnded() {
           <span className="ring r3" /><span className="ring r2" /><span className="core"><span /></span>
         </div>
         <h1 className="call-title">Call ended</h1>
-        <p className="call-sub">Thanks for talking with us.</p>
+        <p className="call-sub">
+          {state?.escalated
+            ? "Your call has been passed to a human reviewer, who will follow up with you."
+            : "Thanks for talking with us."}
+        </p>
         <div className="duration-row">
           <span><span className="dot" />Duration</span>
           <span className="mono">{clock(duration)}</span>

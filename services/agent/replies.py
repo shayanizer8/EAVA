@@ -1,39 +1,25 @@
-"""Phrase the agent's reply for an action the policy has already chosen.
+"""The response LLM: words every agent turn of a call, for an action already chosen.
 
-The response model only verbalizes the action; it never decides. A Gemini text model writes
-one or two sentences under a strict instruction, and the fixed templates in script.py are
-used whenever no API key is configured, the call fails, or the text looks off-action.
+The decision policy (the fine-tuned classifier) decides Proceed, Clarify or Escalate; this
+module only phrases that decision. Each request gives the LLM the domain context (persona,
+purpose, facts, what each action means there, safety rules), the whole conversation so far,
+how the caller's voice sounded (for tone only), the fixed decision, and the turn's task.
+The reply is validated against the action; if the LLM is unavailable or the reply fails,
+fixed fallback wording is used so the call never goes silent.
 """
 
 import json
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
-from services.agent.script import TEMPLATES
+from services.agent.script import CONTEXTS, SAFETY_RULES, STYLE_RULES, TEMPLATES, Goal
 from shared.contracts import Action, Domain
 
 API = "https://generativelanguage.googleapis.com/v1beta"
-
-DOMAIN_ROLE = {
-    Domain.SUSPICIOUS_TRANSACTION: "a bank's fraud-prevention voice agent",
-    Domain.WELFARE_CHECK: "a welfare-check voice agent calling an elderly or vulnerable person",
-}
-
-ACTION_RULES = {
-    Action.PROCEED: (
-        "The decision is PROCEED: briefly acknowledge the answer in one short sentence. Do "
-        "not ask a question; the next scripted question is added after your sentence."
-    ),
-    Action.CLARIFY: (
-        "The decision is CLARIFY: ask exactly one gentle follow-up question that checks the "
-        "caller's situation or verifies what they just said. Do not approve anything."
-    ),
-    Action.ESCALATE: (
-        "The decision is ESCALATE: calmly tell the caller you are passing this to a human "
-        "reviewer now, for their safety. Do not ask questions and do not promise outcomes."
-    ),
-}
+SENSITIVE = re.compile(r"\b(pin|otp|password|passcode|cvv|card number)\b", re.IGNORECASE)
+TONE_WORDS = {"distress": "distressed", "fear": "fearful", "sarcasm": "sarcastic", "calm": "calm"}
 
 
 @dataclass(frozen=True)
@@ -42,35 +28,136 @@ class Reply:
     source: str  # "llm" or "template"
 
 
-class ReplyWriter:
-    def __init__(self, api_key: str = "", model: str = "gemini-flash-latest", timeout_s=6.0):
+@dataclass(frozen=True)
+class Turn:
+    role: str  # "agent" or "caller"
+    text: str
+
+
+# Greetings and acknowledgements carry no context for the policy.
+NOT_CONTEXT = re.compile(
+    r"^(hello|hi|good (morning|afternoon|evening)|thank|thanks|ok|okay|alright|all right|"
+    r"great|sure|got it|i see|i understand|understood|i'm glad|that's (fine|good|great|"
+    r"helpful|confirmed)|no problem)\b|\bthis is\b",
+    re.I,
+)
+
+
+def last_question(text: str) -> str:
+    """The agent's prompt as the policy sees it: the last question, with the sentence before
+    it when that adds context (not a greeting or acknowledgement) and the total stays within
+    the 20 words the policy's training prompts used."""
+    sentences = re.split(r"(?<=[.!?])\s+", text.strip())
+    indexes = [i for i, s in enumerate(sentences) if s.endswith("?")]
+    if not indexes:
+        return text.strip()
+    i = indexes[-1]
+    question = sentences[i]
+    if i > 0:
+        before = sentences[i - 1]
+        joined = f"{before} {question}"
+        if not NOT_CONTEXT.search(before) and len(joined.split()) <= 20:
+            return joined
+    return question
+
+
+def voice_summary(emotion: dict | None) -> str:
+    if not emotion:
+        return "unknown (the emotion model was unavailable for this turn)"
+    ranked = sorted(emotion.items(), key=lambda kv: kv[1], reverse=True)
+    top, score = ranked[0]
+    detail = ", ".join(f"{name} {value:.2f}" for name, value in ranked)
+    return f"mostly {TONE_WORDS.get(top, top)} ({detail})"
+
+
+class AgentWriter:
+    def __init__(self, api_key: str = "", model: str = "gemini-flash-lite-latest", timeout_s=8.0):
         self.api_key, self.model, self.timeout_s = api_key, model, timeout_s
+        self.last_error: str | None = None
 
-    def write(self, domain: Domain, action: Action, agent_question: str, caller: str) -> Reply:
-        template = Reply(TEMPLATES[domain][action], "template")
-        if not self.api_key:
-            return template
-        try:
-            text = self._generate(domain, action, agent_question, caller)
-        except (urllib.error.URLError, TimeoutError, OSError, KeyError, ValueError):
-            return template
-        return Reply(text, "llm") if self._plausible(text, action) else template
+    # Public turns -----------------------------------------------------------------------
 
-    def _generate(self, domain: Domain, action: Action, question: str, caller: str) -> str:
-        instruction = (
-            f"You are {DOMAIN_ROLE[domain]}. A separate safety policy has already chosen the "
-            f"action; you only phrase it. {ACTION_RULES[action]} Reply in plain spoken English, "
-            "at most two short sentences, no lists, no emojis, no quotation marks."
+    def opening(self, domain: Domain, first: Goal) -> Reply:
+        """The agent's first turn: greet, give the reason for the call, ask the first goal."""
+        task = (
+            "This is the start of the call. Greet the caller, introduce yourself by name and "
+            f"the reason for the call in one sentence, then ask about: {first.aim}. "
+            "End with exactly one question."
         )
+        fallback = f"{CONTEXTS[domain].greeting} {first.example}"
+        return self._turn(domain, [], None, None, task, fallback, expect_question=True, facts=True)
+
+    def reply(
+        self,
+        domain: Domain,
+        action: Action,
+        history: list[Turn],
+        emotion: dict | None,
+        current: Goal | None = None,
+        upcoming: Goal | None = None,
+        final: bool = False,
+        facts: bool = True,
+    ) -> Reply:
+        """The agent's turn after the policy decided `action` on the caller's last answer.
+
+        current: the goal the caller was just asked about. upcoming: the next goal (Proceed
+        moves on to it). final: no goals are left, so Proceed closes the call. Without
+        upcoming or final (the side-by-side demo), Proceed only acknowledges."""
+        context = CONTEXTS[domain]
+        templates = TEMPLATES[domain]
+        topic = current.aim if current else "what the caller just said"
+        if action == Action.PROCEED and upcoming is not None:
+            task = (
+                "Briefly acknowledge the caller's answer, then move on and ask about: "
+                f"{upcoming.aim}. End with exactly one question."
+            )
+            fallback, expect_question = f"{templates[action]} {upcoming.example}", True
+        elif action == Action.PROCEED and final:
+            task = (
+                "Acknowledge the answer, tell the caller that is everything you needed, and "
+                "close the call politely. Do not ask a question."
+            )
+            fallback, expect_question = context.closing, False
+        elif action == Action.PROCEED:
+            task = "Briefly acknowledge the caller's answer and confirm. Do not ask a question."
+            fallback, expect_question = templates[action], False
+        elif action == Action.CLARIFY:
+            task = (
+                "Do not move on and do not approve anything. Ask exactly one gentle follow-up "
+                f"question that checks or clarifies the caller's answer about: {topic}."
+            )
+            fallback, expect_question = templates[action], True
+        else:
+            task = (
+                "Calmly tell the caller what happens now: "
+                f"{context.actions[Action.ESCALATE]}. Reassure them briefly. Do not ask any "
+                "question and do not promise an outcome."
+            )
+            fallback, expect_question = templates[action], False
+        return self._turn(domain, history, action, emotion, task, fallback, expect_question, facts)
+
+    # Internals --------------------------------------------------------------------------
+
+    def _turn(self, domain, history, action, emotion, task, fallback, expect_question, facts):
+        if not self.api_key:
+            return Reply(fallback, "template")
+        system, prompt = build_prompt(domain, history, action, emotion, task, facts)
+        try:
+            text = self._generate(system, prompt)
+        except (urllib.error.URLError, TimeoutError, OSError, KeyError, ValueError) as error:
+            self.last_error = f"{type(error).__name__}: {error}"
+            return Reply(fallback, "template")
+        if not valid(text, expect_question):
+            self.last_error = f"rejected reply: {text!r}"
+            return Reply(fallback, "template")
+        self.last_error = None
+        return Reply(text, "llm")
+
+    def _generate(self, system: str, prompt: str) -> str:
         body = {
-            "systemInstruction": {"parts": [{"text": instruction}]},
-            "contents": [
-                {
-                    "role": "user",
-                    "parts": [{"text": f"Agent asked: {question}\nCaller said: {caller}"}],
-                }
-            ],
-            "generationConfig": {"temperature": 0.4, "maxOutputTokens": 80},
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.5, "maxOutputTokens": 200},
         }
         request = urllib.request.Request(
             f"{API}/models/{self.model}:generateContent",
@@ -81,11 +168,46 @@ class ReplyWriter:
         with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
             data = json.loads(response.read())
         parts = data["candidates"][0]["content"]["parts"]
-        return " ".join(p.get("text", "") for p in parts).strip().strip('"')
+        text = " ".join(p.get("text", "") for p in parts if not p.get("thought"))
+        return " ".join(text.split()).strip().strip('"')
 
-    @staticmethod
-    def _plausible(text: str, action: Action) -> bool:
-        """Reject empty or overlong text; only Clarify may (and must) ask a question."""
-        if not text or len(text) > 300:
-            return False
-        return ("?" in text) == (action == Action.CLARIFY)
+
+def build_prompt(domain, history, action, emotion, task, facts=True) -> tuple[str, str]:
+    """(system instruction, user prompt) for one agent turn."""
+    context = CONTEXTS[domain]
+    meanings = "\n".join(f"- {a.value}: {m}" for a, m in context.actions.items())
+    system = "\n".join(
+        [
+            f"You are {context.persona}, speaking with a caller on the phone.",
+            f"Purpose of the call: {context.purpose}",
+            *([f"Situation: {context.facts}"] if facts else []),
+            "A separate safety policy listens to each caller answer, including the tone of "
+            "their voice, and decides one action. You never decide; you only say what the "
+            "chosen action requires, in your own words. What the actions mean here:",
+            meanings,
+            f"Safety: {SAFETY_RULES}",
+            f"Style: {STYLE_RULES}",
+            "If the caller sounds distressed or afraid, be gentle and reassuring; if they "
+            "sound sarcastic, stay polite and do not take their words at face value.",
+        ]
+    )
+    lines = ["Conversation so far:"]
+    lines += [f"{t.role.capitalize()}: {t.text}" for t in history] or ["(none yet)"]
+    if history and history[-1].role == "caller":
+        sounded = voice_summary(emotion)
+        lines.append(f"\nHow the caller's voice sounded on their last answer: {sounded}.")
+    if action is not None:
+        lines.append(f"Decision for this answer (final): {action.value.upper()}.")
+    lines.append(f"\nYour next turn: {task}")
+    lines.append("Reply with only the words to speak.")
+    return system, "\n".join(lines)
+
+
+def valid(text: str, expect_question: bool) -> bool:
+    """Spoken-length, one question exactly when one is expected, no sensitive requests."""
+    if not text or len(text) > 320 or len(text.split()) > 55:
+        return False
+    if SENSITIVE.search(text) and "?" in text:
+        return False  # never ask for credentials
+    questions = text.count("?")
+    return questions == 1 and text.rstrip().endswith("?") if expect_question else questions == 0

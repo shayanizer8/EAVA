@@ -234,7 +234,14 @@ function Decision({ label, decision, gold, busy, highlight }) {
           <span className="mono muted small">{pct(confidence)} sure</span>
         </div>
       )}
-      {decision.reply && <p className="reply">“{decision.reply}”</p>}
+      {decision.reply && (
+        <div className="reply">
+          <span className="reply-source">
+            {decision.reply_source === "llm" ? "Agent says · written by the LLM" : "Agent says · fallback wording"}
+          </span>
+          “{decision.reply}”
+        </div>
+      )}
     </div>
   );
 }

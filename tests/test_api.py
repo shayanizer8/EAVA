@@ -14,8 +14,14 @@ import yaml
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from services.agent.replies import ReplyWriter  # noqa: E402
-from services.agent.script import SCRIPTS, TEMPLATES  # noqa: E402
+from services.agent.replies import (  # noqa: E402
+    AgentWriter,
+    Reply,
+    Turn,
+    build_prompt,
+    last_question,
+)
+from services.agent.script import CONTEXTS, TEMPLATES  # noqa: E402
 from services.api import auth  # noqa: E402
 from shared.contracts import Action, Domain  # noqa: E402
 
@@ -118,28 +124,30 @@ def test_login_rejects_bad_password_and_protects_research_routes(client):
     assert client.get("/api/sessions", headers=login(client)).status_code == 200
 
 
-def test_call_proceed_moves_to_next_scripted_question(client):
+def test_call_proceed_moves_to_next_goal(client):
     call = client.post("/api/calls", json={"domain": "SuspiciousTransaction"}).json()
-    script = SCRIPTS[Domain.SUSPICIOUS_TRANSACTION]
-    assert call["agent_text"].endswith(script.questions[0])
+    goals = CONTEXTS[Domain.SUSPICIOUS_TRANSACTION].goals
+    assert call["agent_text"].endswith(goals[0].example)  # fallback wording (no API key)
     reply = turn(client, call["session_id"]).json()
-    assert reply["action"] == "Proceed" and not reply["escalated"]
-    assert reply["agent_text"].endswith(script.questions[1])
-    # The policy saw the question the agent actually asked.
-    assert client.fake.questions == [script.questions[0]]
+    assert reply["action"] == "Proceed" and not reply["escalated"] and not reply["done"]
+    assert reply["agent_text"].endswith(goals[1].example)
+    # The policy saw only the question the agent actually asked, not the greeting.
+    assert client.fake.questions == [goals[0].example]
     turn(client, call["session_id"])
-    assert client.fake.questions[-1] == script.questions[1]
+    assert client.fake.questions[-1] == goals[1].example
 
 
-def test_clarify_keeps_topic_and_escalate_emits_handoff(client):
+def test_clarify_keeps_topic_and_escalate_hands_off_and_ends(client):
     call = client.post("/api/calls", json={"domain": "WelfareCheck"}).json()
     client.fake.next_action = "Clarify"
     clarify = turn(client, call["session_id"]).json()
     assert clarify["agent_text"] == TEMPLATES[Domain.WELFARE_CHECK][Action.CLARIFY]
+    assert not clarify["done"]
     client.fake.next_action = "Escalate"
     escalate = turn(client, call["session_id"]).json()
-    assert escalate["escalated"] and escalate["action"] == "Escalate"
+    assert escalate["escalated"] and escalate["action"] == "Escalate" and escalate["done"]
     assert client.fake.questions[-1] == clarify["agent_text"]
+    assert client.post(f"/api/calls/{call['session_id']}/end").json()["escalated"]
 
     headers = login(client)
     detail = client.get(f"/api/sessions/{call['session_id']}", headers=headers).json()
@@ -153,12 +161,9 @@ def test_clarify_keeps_topic_and_escalate_emits_handoff(client):
 
 def test_script_end_closes_and_end_call_records_duration(client):
     call = client.post("/api/calls", json={"domain": "WelfareCheck"}).json()
-    replies = [
-        turn(client, call["session_id"]).json() for _ in SCRIPTS[Domain.WELFARE_CHECK].questions
-    ]
-    assert replies[-1]["done"] and replies[-1]["agent_text"].endswith(
-        SCRIPTS[Domain.WELFARE_CHECK].closing
-    )
+    context = CONTEXTS[Domain.WELFARE_CHECK]
+    replies = [turn(client, call["session_id"]).json() for _ in context.goals]
+    assert replies[-1]["done"] and replies[-1]["agent_text"] == context.closing
     time.sleep(0.01)
     ended = client.post(f"/api/calls/{call['session_id']}/end").json()
     assert ended["duration_s"] >= 0 and ended["code"].startswith("S-")
@@ -231,10 +236,68 @@ def test_tokens_expire_and_resist_tampering():
     assert not auth.verify_password("wrong", auth.hash_password("pw123456"))
 
 
-def test_reply_writer_uses_templates_without_a_key_and_checks_action():
-    writer = ReplyWriter(api_key="")
-    reply = writer.write(Domain.WELFARE_CHECK, Action.ESCALATE, "Q?", "help")
-    assert reply == type(reply)(TEMPLATES[Domain.WELFARE_CHECK][Action.ESCALATE], "template")
-    assert ReplyWriter._plausible("Can you tell me more?", Action.CLARIFY)
-    assert not ReplyWriter._plausible("Okay.", Action.CLARIFY)
-    assert not ReplyWriter._plausible("Is that right?", Action.ESCALATE)
+HISTORY = [
+    Turn("agent", "Hello, this is Sara. Did you authorise the transfer?"),
+    Turn("caller", "Yes, a man on the phone told me to."),
+]
+FEAR = {"distress": 0.2, "fear": 0.7, "sarcasm": 0.0, "calm": 0.1}
+
+
+def test_writer_falls_back_to_templates_without_a_key():
+    writer = AgentWriter(api_key="")
+    reply = writer.reply(Domain.WELFARE_CHECK, Action.ESCALATE, HISTORY, FEAR)
+    assert reply == Reply(TEMPLATES[Domain.WELFARE_CHECK][Action.ESCALATE], "template")
+
+
+def test_prompt_carries_context_history_voice_and_fixed_decision():
+    system, prompt = build_prompt(
+        Domain.SUSPICIOUS_TRANSACTION, HISTORY, Action.CLARIFY, FEAR, "Ask one question."
+    )
+    assert "Sara" in system and "150,000" in system and "Never ask for a PIN" in system
+    assert "You never decide" in system
+    assert "Caller: Yes, a man on the phone told me to." in prompt
+    assert "mostly fearful" in prompt and "Decision for this answer (final): CLARIFY" in prompt
+    demo_system, _ = build_prompt(Domain.SUSPICIOUS_TRANSACTION, HISTORY, None, None, "x", False)
+    assert "150,000" not in demo_system  # test-set clips have their own situation
+
+
+@pytest.mark.parametrize(
+    ("action", "llm_text", "expected_source"),
+    [
+        (Action.CLARIFY, "I hear you. Who exactly asked you to send it?", "llm"),
+        (Action.CLARIFY, "Okay, noted.", "template"),  # Clarify must ask one question
+        (Action.ESCALATE, "I'm passing this to a fraud specialist now. Please stay safe.", "llm"),
+        (Action.ESCALATE, "Shall I transfer you?", "template"),  # Escalate must not ask
+        (Action.CLARIFY, "Can you read me your PIN?", "template"),  # never ask for credentials
+    ],
+)
+def test_llm_replies_are_validated_against_the_action(
+    monkeypatch, action, llm_text, expected_source
+):
+    writer = AgentWriter(api_key="key")
+    monkeypatch.setattr(writer, "_generate", lambda system, prompt: llm_text)
+    reply = writer.reply(Domain.SUSPICIOUS_TRANSACTION, action, HISTORY, FEAR)
+    assert reply.source == expected_source
+    if expected_source == "llm":
+        assert reply.text == llm_text
+
+
+def test_proceed_asks_the_next_goal_and_failures_fall_back(monkeypatch):
+    goals = CONTEXTS[Domain.WELFARE_CHECK].goals
+    writer = AgentWriter(api_key="key")
+
+    def boom(system, prompt):
+        raise TimeoutError("slow")
+
+    monkeypatch.setattr(writer, "_generate", boom)
+    reply = writer.reply(Domain.WELFARE_CHECK, Action.PROCEED, HISTORY, None, goals[0], goals[1])
+    assert reply.source == "template" and reply.text.endswith(goals[1].example)
+    assert writer.last_error.startswith("TimeoutError")
+
+
+def test_last_question_is_what_the_policy_sees():
+    assert (
+        last_question("Hello, I'm Sara from your bank. Did you send it? Thanks.")
+        == "Did you send it?"
+    )
+    assert last_question("No question here.") == "No question here."

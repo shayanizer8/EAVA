@@ -217,6 +217,12 @@ function AgentTurn({ turn }) {
       <div className="turn-meta">
         <span className="who">Agent</span>
         <span className="mono muted small">{offset(turn.offset_ms)}</span>
+        {turn.reply_source && (
+          <span className={`source-tag ${turn.reply_source}`}
+            title={turn.reply_source === "llm" ? "Worded by the response LLM for the policy's decision" : "LLM unavailable; fixed fallback wording"}>
+            {turn.reply_source === "llm" ? "LLM reply" : "Fallback wording"}
+          </span>
+        )}
       </div>
       <p className="bubble">{turn.text}</p>
     </div>

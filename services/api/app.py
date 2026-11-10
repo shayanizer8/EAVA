@@ -22,8 +22,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from services.agent.engine import EngineSettings
-from services.agent.replies import ReplyWriter
-from services.agent.script import SCRIPTS, next_question
+from services.agent.replies import AgentWriter, Turn, last_question
+from services.agent.script import goal
 from services.api import auth
 from services.api.db import Database, now
 from services.api.demo import DemoData
@@ -56,7 +56,7 @@ PIPELINE = (
 )
 DB = Database(CONFIG["storage"]["database"])
 SECRET = auth.load_secret()
-REPLIES = ReplyWriter(
+WRITER = AgentWriter(
     os.environ.get("GEMINI_API_KEY", ""), CONFIG["replies"]["model"], CONFIG["replies"]["timeout_s"]
 )
 DEMO = DemoData(
@@ -112,7 +112,11 @@ def _analyze(wav: bytes, domain: Domain, question: str, agents: tuple[str, ...])
 def health() -> dict:
     return {
         "pipeline": PIPELINE.status(),
-        "replies": "llm" if REPLIES.api_key else "template",
+        "replies": {
+            "mode": "llm" if WRITER.api_key else "template",
+            "model": WRITER.model,
+            "last_error": WRITER.last_error,
+        },
         "config_version": CONFIG_VERSION,
     }
 
@@ -145,19 +149,25 @@ class StartCall(BaseModel):
 
 @app.post("/api/calls")
 def start_call(body: StartCall) -> dict:
-    script = SCRIPTS[body.domain]
-    question = script.questions[0]
+    opening = WRITER.opening(body.domain, goal(body.domain, 0))
     session = DB.create_session(
-        body.domain.value, body.consent, CONFIG_VERSION, PIPELINE.name, question
+        body.domain.value,
+        body.consent,
+        CONFIG_VERSION,
+        PIPELINE.name,
+        last_question(opening.text),
     )
-    text = f"{script.greeting} {question}"
-    DB.add_turn(session["id"], "agent", 0, text, reply_source="script")
+    DB.add_turn(session["id"], "agent", 0, opening.text, reply_source=opening.source)
     return {
         "session_id": session["id"],
         "code": f"S-{session['number']:04d}",
-        "agent_text": text,
-        "agent_audio_b64": _speech(text),
+        "agent_text": opening.text,
+        "agent_audio_b64": _speech(opening.text),
     }
+
+
+def _history(session_id: str) -> list[Turn]:
+    return [Turn(t["role"], t["text"]) for t in DB.turns(session_id)]
 
 
 @app.post("/api/calls/{session_id}/turns")
@@ -175,7 +185,6 @@ def caller_turn(session_id: str, audio: Annotated[UploadFile, File()]) -> dict:
 
     decision = result["decisions"]["emotion"]
     action = Action(decision["action"])
-    reply = REPLIES.write(domain, action, session["last_question"], result["transcript"])
     caller_turn_id = DB.add_turn(
         session_id,
         "caller",
@@ -193,15 +202,23 @@ def caller_turn(session_id: str, audio: Annotated[UploadFile, File()]) -> dict:
         audio_hash=hashlib.sha256(wav).hexdigest(),
     )
 
-    step, done, escalated = session["step"], False, bool(session["escalated"])
+    # The LLM words the reply; the decision and the interview's progress are fixed here.
+    step, escalated = session["step"], bool(session["escalated"])
+    current = goal(domain, step)
+    upcoming = goal(domain, step + 1) if action == Action.PROCEED else None
     if action == Action.PROCEED:
         step += 1
-        upcoming = next_question(domain, step)
-        done = upcoming is None
-        follow_up = upcoming or SCRIPTS[domain].closing
-        text, question = f"{reply.text} {follow_up}", follow_up
-    else:
-        text = question = reply.text
+    done = action == Action.ESCALATE or (action == Action.PROCEED and upcoming is None)
+    reply = WRITER.reply(
+        domain,
+        action,
+        _history(session_id),
+        result["emotion"],
+        current=current,
+        upcoming=upcoming,
+        final=done and action == Action.PROCEED,
+    )
+    text, question = reply.text, last_question(reply.text)
     if action == Action.ESCALATE:
         escalated = True
         DB.add_escalation(
@@ -247,7 +264,11 @@ def end_call(session_id: str) -> dict:
     if session["status"] == "Active":
         DB.update_session(session_id, status="Completed", ended_at=now())
         session = DB.session(session_id)
-    return {"duration_s": _duration_s(session), "code": f"S-{session['number']:04d}"}
+    return {
+        "duration_s": _duration_s(session),
+        "code": f"S-{session['number']:04d}",
+        "escalated": bool(session["escalated"]),
+    }
 
 
 def _escalation_reason(result: dict) -> str:
@@ -361,8 +382,10 @@ def run_clip(clip_id: str, _: Researcher) -> dict:
         Path(clip.path).read_bytes(), domain, clip.agent_prompt, ("emotion", "baseline")
     )
     for decision in result["decisions"].values():
-        reply = REPLIES.write(
-            domain, Action(decision["action"]), clip.agent_prompt, result["transcript"]
+        # A single exchange from the test set: its own question, not the live-call situation.
+        history = [Turn("agent", clip.agent_prompt), Turn("caller", result["transcript"])]
+        reply = WRITER.reply(
+            domain, Action(decision["action"]), history, result["emotion"], facts=False
         )
         decision["reply"], decision["reply_source"] = reply.text, reply.source
     return result

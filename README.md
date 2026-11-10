@@ -157,12 +157,18 @@ python scripts/create_researcher.py you@example.com     # asks for a password
 python -m uvicorn services.api.app:app --port 8000      # open http://127.0.0.1:8000
 ```
 
-A call is a short scripted interview per domain (`services/agent/script.py`), because the
-policy was trained on one agent question and the caller's answer. The browser detects the
-end of each sentence and uploads it; the server runs Whisper and SER in parallel, both
-policies (the emotion-aware one acts, the baseline is only logged), writes the reply with
-a Gemini text model under an action constraint (templates if it is unavailable), and
-speaks it with Kokoro-82M (the browser's voice if Kokoro is missing).
+A call is a short guided interview per domain, because the policy was trained on one agent
+question and the caller's answer. The browser detects the end of each sentence and uploads
+it; the server runs Whisper and SER in parallel, then both policies (the emotion-aware one
+acts, the baseline is only logged). The response LLM (`services/agent/replies.py`, a
+Gemini text model) then words the agent's whole turn. It receives the domain context
+(`services/agent/script.py`: persona, purpose, situation, what each action means there,
+safety and style rules), the full conversation, how the caller's voice sounded, the
+policy's decision as final, and the turn's task (ask the next goal, verify, hand off, or
+close). Replies are checked against the action (Clarify asks exactly one question,
+Escalate asks none, no credential requests); otherwise fixed fallback wording is used.
+Kokoro-82M speaks the reply (the browser's voice if Kokoro is missing). The policy sees
+the agent's actual question, without greetings or acknowledgements.
 
 Where the models run is set in `configs/app.yaml`:
 

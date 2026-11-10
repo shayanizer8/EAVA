@@ -183,6 +183,9 @@
 .mark.bad { color: var(--red); }
 .confidence { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
 .reply { margin: 0; font-size: 14px; color: #474744; border-left: 2px solid var(--border); padding-left: 10px; }
+.reply-source { display: block; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); margin-bottom: 3px; font-style: normal; }
+.source-tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.source-tag.llm { color: var(--green); border-color: var(--green-line); background: var(--green-soft); }
 .skeleton { height: 30px; border-radius: 8px; background: linear-gradient(90deg, #efefec, #f8f8f6, #efefec); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
 
 .reading { display: grid; gap: 8px; }

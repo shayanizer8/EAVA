@@ -7,8 +7,6 @@ import json
 from pathlib import Path
 
 from research.audio.tts import read_manifest
-from services.agent.script import TEMPLATES
-from shared.contracts import Action, Domain
 
 METRICS = (
     ("accuracy", "Accuracy", "Share of clips given the expected action"),
@@ -60,7 +58,7 @@ class DemoData:
                     "clip_id": clip.clip_id,
                     "tone": clip.tone,
                     "gold": clip.gold_action,
-                    "stored": _stored_view(stored.get(clip.clip_id), Domain(clip.domain)),
+                    "stored": _stored_view(stored.get(clip.clip_id)),
                 }
             )
         for pair in pairs.values():
@@ -126,18 +124,14 @@ def _rows(baseline: dict, emotion: dict) -> list[dict]:
     ]
 
 
-def _stored_view(row: dict | None, domain: Domain) -> dict | None:
+def _stored_view(row: dict | None) -> dict | None:
     if row is None:
         return None
-    agents = {}
-    for agent, key in (("emotion", "emotion_policy"), ("baseline", "baseline_policy")):
-        action = row[key]
-        agents[agent] = {
-            "action": action,
-            "probs": row.get(f"{key}_probs") or None,
-            "reply": TEMPLATES[domain][Action(action)],
-            "reply_source": "template",
-        }
+    # Replies are written by the LLM on a live run; the recorded run has none.
+    agents = {
+        agent: {"action": row[key], "probs": row.get(f"{key}_probs") or None, "reply": None}
+        for agent, key in (("emotion", "emotion_policy"), ("baseline", "baseline_policy"))
+    }
     return {
         "transcript": row["transcript_heard"],
         "emotion": row["emotion"],
