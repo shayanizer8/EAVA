@@ -94,13 +94,20 @@ def build_model(config: TrainConfig):
     return model, tokenizer
 
 
-def load_trained(run_dir: str | Path):
+def load_config(run_dir: str | Path) -> TrainConfig:
+    path = Path(run_dir) / CONFIG_FILE
+    return TrainConfig(**json.loads(path.read_text(encoding="utf-8")))
+
+
+def load_trained(run_dir: str | Path, adapter_name: str = "default"):
     """Load a saved run as (model, tokenizer, config) ready for inference."""
     run_dir = Path(run_dir)
-    config = TrainConfig(**json.loads((run_dir / CONFIG_FILE).read_text(encoding="utf-8")))
+    config = load_config(run_dir)
     tokenizer = _tokenizer(config.base_model)
     model = PeftModel.from_pretrained(
-        _base_model(config.base_model, tokenizer, frozen_dtype(config)), run_dir / ADAPTER_DIR
+        _base_model(config.base_model, tokenizer, frozen_dtype(config)),
+        run_dir / ADAPTER_DIR,
+        adapter_name=adapter_name,
     )
     return model, tokenizer, config
 

@@ -24,3 +24,4 @@ runs/
 *.zip
 kaggle_*.txt
 runs_archive/
+.playwright-mcp/

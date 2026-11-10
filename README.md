@@ -4,8 +4,7 @@ Emotion-Aware Voice Agents is a final-year project that takes live caller audio,
 speech-to-text with Faster-Whisper and speech-emotion recognition with a wav2vec2-class
 model in parallel, and fuses their outputs into structured context. A small fine-tuned
 decision model chooses `Proceed`, `Clarify`, or `Escalate`; a response LLM phrases the
-spoken reply, which text-to-speech speaks. Day 1 provides only the repository skeleton,
-Python environment, and self-check script.
+spoken reply, which text-to-speech speaks.
 
 See [shared contracts](shared/contracts/README.md) for the versioned pipeline data shapes.
 
@@ -13,9 +12,10 @@ See [shared contracts](shared/contracts/README.md) for the versioned pipeline da
 
 | Directory | Responsibility |
 |---|---|
-| `apps/caller-web` | Caller microphone permission, LiveKit room controls, and status UI. |
-| `apps/research-tools` | Demo and results views, session records, and login. |
-| `services/agent` | LiveKit participant, turn coordinator, response and escalation orchestration. |
+| `apps/web` | React app: call screens, login, Demo and Results, Session Records. |
+| `services/api` | FastAPI backend, SQLite session store, researcher login, demo data. |
+| `services/agent` | Engine (perception + both policies), call script, reply writer, Kokoro TTS. |
+| `services/gpu` | The same engine as an HTTP GPU worker, deployable on Modal. |
 | `services/perception` | ASR/SER adapters, audio-quality checks, and label mapping. |
 | `services/policy` | Fusion serializer, LoRA inference, strict result parser, and fallbacks. |
 | `research` | Scenario generation, annotation tools, training, evaluation, metrics, and reports. |
@@ -143,7 +143,36 @@ so clip selection cannot favour the emotion model. Audio goes to `data/audio_gem
 oracle-transcript ablation, ASR word error rate, SER tone accuracy and confusion,
 latency) and `clips.jsonl` with every clip's evidence and decisions.
 
-## Day 1 scope
+## Web app
 
-Application and service folders are placeholders. Databases, FastAPI, Docker, React,
-model and dataset code, and contract schemas are introduced in later phases.
+One FastAPI server (`services/api`) serves the React app (`apps/web`) and the API. Callers
+use the call screens without an account; researchers sign in for Demo and Results and
+Session Records. Calls, turns, and escalation events are stored in SQLite
+(`data/eava.db`); caller audio is not kept, only its hash.
+
+```powershell
+python -m pip install -r requirements/app.txt
+cd apps\web; npm install; npm run build; cd ..\..
+python scripts/create_researcher.py you@example.com     # asks for a password
+python -m uvicorn services.api.app:app --port 8000      # open http://127.0.0.1:8000
+```
+
+A call is a short scripted interview per domain (`services/agent/script.py`), because the
+policy was trained on one agent question and the caller's answer. The browser detects the
+end of each sentence and uploads it; the server runs Whisper and SER in parallel, both
+policies (the emotion-aware one acts, the baseline is only logged), writes the reply with
+a Gemini text model under an action constraint (templates if it is unavailable), and
+speaks it with Kokoro-82M (the browser's voice if Kokoro is missing).
+
+Where the models run is set in `configs/app.yaml`:
+
+- `pipeline.mode: local` runs them in the API process. On a CPU laptop a turn takes
+  about 15 s with `small.en`; on a GPU it is under a second.
+- `pipeline.mode: remote` sends each turn to a GPU worker (`services/gpu`): Modal
+  (`services/gpu/modal_app.py` has the deploy steps) or any GPU PC running
+  `uvicorn services.gpu.server:build --factory`. Set `EAVA_GPU_URL` and `EAVA_GPU_TOKEN` in
+  `.env`. If the worker is unreachable, the turn runs locally instead.
+
+The Demo and Results screen shows each stored test pair's clips, the decisions recorded
+in the official GPU evaluation (`runs/audio_eval`), and can rerun a clip live through the
+full pipeline. Results export as CSV or JSON.

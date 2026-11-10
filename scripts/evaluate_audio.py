@@ -204,6 +204,8 @@ def main() -> int:
                 "emotion_policy": e.action.value,
                 "baseline_policy": b.action.value,
                 "emotion_policy_oracle_transcript": o.action.value,
+                "emotion_policy_probs": {a.value: p for a, p in (e.action_probs or {}).items()},
+                "baseline_policy_probs": {a.value: p for a, p in (b.action_probs or {}).items()},
                 "asr_ms": p.result.asr_latency_ms,
                 "ser_ms": p.result.ser_latency_ms,
             }

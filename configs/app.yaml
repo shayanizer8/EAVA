@@ -1,0 +1,37 @@
+# Settings for the web app (services/api). Secrets stay in .env.
+pipeline:
+  # local: models run inside the API process (CPU laptop or GPU machine).
+  # remote: models run on a GPU worker (services/gpu), e.g. Modal; set EAVA_GPU_URL and
+  # EAVA_GPU_TOKEN in .env. The app falls back to local if the remote worker is unreachable.
+  mode: local
+  # Whisper size when running locally on a CPU (large-v3 takes ~20 s per turn on a laptop).
+  local_asr_model: small.en
+  perception_config: configs/perception.yaml
+  emotion_run: runs/policy_emotion
+  baseline_run: runs/policy_baseline
+
+calls:
+  # Also run the transcript-only baseline on every live turn and store its decision, so
+  # session records show what the baseline would have done. It does not affect the call.
+  log_baseline: true
+  # Least retention: caller audio is not stored, only its SHA-256 hash.
+  store_caller_audio: false
+
+replies:
+  # Gemini text model that phrases the reply for the chosen action (GEMINI_API_KEY in .env).
+  # Without a key, or if a call fails, fixed templates are used.
+  # The lite model: fast, and less often overloaded than gemini-flash-latest.
+  model: gemini-flash-lite-latest
+  timeout_s: 6
+
+tts:
+  enabled: true
+  voice: af_heart
+
+storage:
+  database: data/eava.db
+
+demo:
+  manifest: data/audio_gemini/manifest.csv
+  audio_results: runs/audio_eval
+  text_results: runs/comparison_test.json

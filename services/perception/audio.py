@@ -1,6 +1,7 @@
 """Audio loading and simple quality measurements. Project audio is 16 kHz mono float32."""
 
 from pathlib import Path
+from typing import BinaryIO
 
 import librosa
 import numpy as np
@@ -12,9 +13,10 @@ SAMPLE_RATE = 16_000
 FRAME_MS = 30
 
 
-def load_audio(path: str | Path) -> np.ndarray:
-    """Read any soundfile-supported file and return 16 kHz mono float32 samples."""
-    data, rate = sf.read(str(path), dtype="float32", always_2d=True)
+def load_audio(path: str | Path | BinaryIO) -> np.ndarray:
+    """Read any soundfile-supported file (path or file object) as 16 kHz mono float32."""
+    source = path if hasattr(path, "read") else str(path)
+    data, rate = sf.read(source, dtype="float32", always_2d=True)
     mono = data.mean(axis=1)
     if rate != SAMPLE_RATE:
         mono = librosa.resample(mono, orig_sr=rate, target_sr=SAMPLE_RATE)

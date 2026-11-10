@@ -1,0 +1,397 @@
+"""EAVA web API: live calls, the side-by-side demo, session records, and researcher login.
+
+Run from the repository root:
+    .venv\\Scripts\\python -m uvicorn services.api.app:app --port 8000
+The built web app (apps/web/dist) is served from the same address when it exists.
+"""
+
+import base64
+import hashlib
+import os
+from collections import Counter
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Annotated
+
+import yaml
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from services.agent.engine import EngineSettings
+from services.agent.replies import ReplyWriter
+from services.agent.script import SCRIPTS, next_question
+from services.api import auth
+from services.api.db import Database, now
+from services.api.demo import DemoData
+from services.api.pipeline import LocalPipeline, PipelineError, RemotePipeline
+from shared.contracts import Action, Domain
+from shared.contracts.models import ACTION_CAUTION
+
+load_dotenv(".env")
+CONFIG_PATH = Path(os.environ.get("EAVA_APP_CONFIG", "configs/app.yaml"))
+CONFIG = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
+CONFIG_VERSION = hashlib.sha256(CONFIG_PATH.read_bytes()).hexdigest()[:12]
+WEB_DIST = Path("apps/web/dist")
+
+_p = CONFIG["pipeline"]
+_local = LocalPipeline(
+    EngineSettings(
+        perception_config=Path(_p["perception_config"]),
+        emotion_run=Path(_p["emotion_run"]),
+        baseline_run=Path(_p["baseline_run"]),
+        asr_model=_p.get("local_asr_model"),
+        tts_voice=CONFIG["tts"]["voice"],
+        tts_enabled=CONFIG["tts"]["enabled"],
+    )
+)
+_gpu_url = os.environ.get("EAVA_GPU_URL", "")
+PIPELINE = (
+    RemotePipeline(_gpu_url, os.environ.get("EAVA_GPU_TOKEN", ""), _local)
+    if _p["mode"] == "remote" and _gpu_url
+    else _local
+)
+DB = Database(CONFIG["storage"]["database"])
+SECRET = auth.load_secret()
+REPLIES = ReplyWriter(
+    os.environ.get("GEMINI_API_KEY", ""), CONFIG["replies"]["model"], CONFIG["replies"]["timeout_s"]
+)
+DEMO = DemoData(
+    Path(CONFIG["demo"]["manifest"]),
+    Path(CONFIG["demo"]["audio_results"]),
+    Path(CONFIG["demo"]["text_results"]),
+)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    PIPELINE.start()  # models load in the background; /api/health reports progress
+    yield
+
+
+app = FastAPI(title="Emotion-Aware Voice Agent", lifespan=lifespan)
+
+
+def researcher(authorization: Annotated[str | None, Header()] = None) -> str:
+    token = (authorization or "").removeprefix("Bearer ").strip()
+    email = auth.read_token(token, SECRET) if token else None
+    if email is None or DB.researcher(email) is None:
+        raise HTTPException(401, "Please sign in.")
+    return email
+
+
+Researcher = Annotated[str, Depends(researcher)]
+
+
+def _speech(text: str) -> str | None:
+    audio = PIPELINE.speak(text)
+    return base64.b64encode(audio).decode() if audio else None
+
+
+def _offset_ms(session: dict) -> int:
+    started = datetime.fromisoformat(session["started_at"])
+    return int((datetime.now(UTC) - started).total_seconds() * 1000)
+
+
+def _analyze(wav: bytes, domain: Domain, question: str, agents: tuple[str, ...]) -> dict:
+    try:
+        return PIPELINE.analyze(wav, domain, question, agents)
+    except PipelineError as error:
+        raise HTTPException(503, f"Models unavailable: {error}") from error
+    except (RuntimeError, ValueError) as error:
+        raise HTTPException(400, f"Could not process the audio: {error}") from error
+
+
+# Health and auth ---------------------------------------------------------------------------
+
+
+@app.get("/api/health")
+def health() -> dict:
+    return {
+        "pipeline": PIPELINE.status(),
+        "replies": "llm" if REPLIES.api_key else "template",
+        "config_version": CONFIG_VERSION,
+    }
+
+
+class Login(BaseModel):
+    email: str
+    password: str
+
+
+@app.post("/api/auth/login")
+def login(body: Login) -> dict:
+    account = DB.researcher(body.email.strip())
+    if account is None or not auth.verify_password(body.password, account["password_hash"]):
+        raise HTTPException(401, "Incorrect email or password entered.")
+    return {"token": auth.issue_token(account["email"], SECRET), "email": account["email"]}
+
+
+@app.get("/api/auth/me")
+def me(email: Researcher) -> dict:
+    return {"email": email}
+
+
+# Live calls (caller side, no login) ---------------------------------------------------------
+
+
+class StartCall(BaseModel):
+    domain: Domain
+    consent: bool = True
+
+
+@app.post("/api/calls")
+def start_call(body: StartCall) -> dict:
+    script = SCRIPTS[body.domain]
+    question = script.questions[0]
+    session = DB.create_session(
+        body.domain.value, body.consent, CONFIG_VERSION, PIPELINE.name, question
+    )
+    text = f"{script.greeting} {question}"
+    DB.add_turn(session["id"], "agent", 0, text, reply_source="script")
+    return {
+        "session_id": session["id"],
+        "code": f"S-{session['number']:04d}",
+        "agent_text": text,
+        "agent_audio_b64": _speech(text),
+    }
+
+
+@app.post("/api/calls/{session_id}/turns")
+def caller_turn(session_id: str, audio: Annotated[UploadFile, File()]) -> dict:
+    session = DB.session(session_id)
+    if session is None or session["status"] != "Active":
+        raise HTTPException(404, "This call is not active.")
+    wav = audio.file.read()
+    offset = _offset_ms(session)
+    domain = Domain(session["domain"])
+    agents = ("emotion", "baseline") if CONFIG["calls"]["log_baseline"] else ("emotion",)
+    result = _analyze(wav, domain, session["last_question"], agents)
+    if not result["transcript"].strip():
+        return {"status": "no_speech"}  # nothing recognizable: keep listening
+
+    decision = result["decisions"]["emotion"]
+    action = Action(decision["action"])
+    reply = REPLIES.write(domain, action, session["last_question"], result["transcript"])
+    caller_turn_id = DB.add_turn(
+        session_id,
+        "caller",
+        offset,
+        result["transcript"],
+        action=action.value,
+        baseline_action=result["decisions"].get("baseline", {}).get("action"),
+        decision={"agents": result["decisions"], "served_by": result.get("served_by", "local")},
+        emotion=result["emotion"],
+        top_tone=result["top_tone"],
+        ser_confidence=result["ser_confidence"],
+        degraded=int(result["degraded"]),
+        ser_error=result["ser_error"],
+        latency=result["latency_ms"],
+        audio_hash=hashlib.sha256(wav).hexdigest(),
+    )
+
+    step, done, escalated = session["step"], False, bool(session["escalated"])
+    if action == Action.PROCEED:
+        step += 1
+        upcoming = next_question(domain, step)
+        done = upcoming is None
+        follow_up = upcoming or SCRIPTS[domain].closing
+        text, question = f"{reply.text} {follow_up}", follow_up
+    else:
+        text = question = reply.text
+    if action == Action.ESCALATE:
+        escalated = True
+        DB.add_escalation(
+            session_id,
+            caller_turn_id,
+            _escalation_reason(result),
+            _urgency(result),
+            {
+                "transcript": result["transcript"],
+                "emotion": result["emotion"],
+                "action_probs": decision["probs"],
+            },
+        )
+    DB.update_session(session_id, step=step, last_question=question, escalated=int(escalated))
+    DB.add_turn(
+        session_id,
+        "agent",
+        _offset_ms(session),
+        text,
+        action=action.value,
+        reply_source=reply.source,
+    )
+    return {
+        "status": "ok",
+        "transcript": result["transcript"],
+        "emotion": result["emotion"],
+        "top_tone": result["top_tone"],
+        "degraded": result["degraded"],
+        "action": action.value,
+        "escalated": escalated,
+        "done": done,
+        "agent_text": text,
+        "agent_audio_b64": _speech(text),
+        "latency_ms": result["latency_ms"],
+    }
+
+
+@app.post("/api/calls/{session_id}/end")
+def end_call(session_id: str) -> dict:
+    session = DB.session(session_id)
+    if session is None:
+        raise HTTPException(404, "Unknown call.")
+    if session["status"] == "Active":
+        DB.update_session(session_id, status="Completed", ended_at=now())
+        session = DB.session(session_id)
+    return {"duration_s": _duration_s(session), "code": f"S-{session['number']:04d}"}
+
+
+def _escalation_reason(result: dict) -> str:
+    emotion = result["emotion"]
+    if emotion is None:
+        return "Escalated on the transcript alone (voice emotion unavailable)."
+    top = sorted(emotion.items(), key=lambda kv: kv[1], reverse=True)[:2]
+    signals = " and ".join(f"{name} {score:.0%}" for name, score in top)
+    return f"Policy chose Escalate. Strongest voice signals: {signals}."
+
+
+def _urgency(result: dict) -> str:
+    emotion = result["emotion"] or {}
+    return "High" if emotion.get("fear", 0) + emotion.get("distress", 0) >= 0.6 else "Medium"
+
+
+def _duration_s(session: dict) -> int:
+    end = datetime.fromisoformat(session["ended_at"]) if session["ended_at"] else datetime.now(UTC)
+    return int((end - datetime.fromisoformat(session["started_at"])).total_seconds())
+
+
+# Session records (researchers) -----------------------------------------------------------
+
+
+def _summaries() -> list[dict]:
+    by_session: dict[str, list[dict]] = {}
+    for turn in DB.all_caller_turns():
+        by_session.setdefault(turn["session_id"], []).append(turn)
+    summaries = []
+    for session in DB.sessions():
+        turns = by_session.get(session["id"], [])
+        actions = [Action(t["action"]) for t in turns if t["action"]]
+        tones = Counter(t["top_tone"] for t in turns if t["top_tone"])
+        summaries.append(
+            {
+                "id": session["id"],
+                "code": f"S-{session['number']:04d}",
+                "domain": session["domain"],
+                "started_at": session["started_at"],
+                "status": session["status"],
+                "duration_s": _duration_s(session),
+                "caller_turns": len(turns),
+                # The most cautious action taken in the call.
+                "final_action": max(actions, key=ACTION_CAUTION.get).value if actions else None,
+                "dominant_emotion": tones.most_common(1)[0][0] if tones else None,
+                "degraded_turns": sum(t["degraded"] for t in turns),
+            }
+        )
+    return summaries
+
+
+@app.get("/api/sessions")
+def list_sessions(
+    _: Researcher,
+    days: int | None = None,
+    action: str | None = None,
+    emotion: str | None = None,
+    degraded: bool = False,
+) -> list[dict]:
+    rows = _summaries()
+    if days:
+        cutoff = datetime.now(UTC) - timedelta(days=days)
+        rows = [r for r in rows if datetime.fromisoformat(r["started_at"]) >= cutoff]
+    if action:
+        rows = [r for r in rows if r["final_action"] == action]
+    if emotion:
+        rows = [r for r in rows if r["dominant_emotion"] == emotion]
+    if degraded:
+        rows = [r for r in rows if r["degraded_turns"]]
+    return rows
+
+
+@app.get("/api/sessions/{session_id}")
+def session_detail(session_id: str, _: Researcher) -> dict:
+    summary = next((s for s in _summaries() if s["id"] == session_id), None)
+    if summary is None:
+        raise HTTPException(404, "Unknown session.")
+    return summary | {"turns": DB.turns(session_id), "escalations": DB.escalations(session_id)}
+
+
+@app.delete("/api/sessions/{session_id}")
+def delete_session(session_id: str, _: Researcher) -> dict:
+    DB.delete_session(session_id)
+    return {"deleted": session_id}
+
+
+# Side-by-side demo and results (researchers) --------------------------------------------
+
+
+@app.get("/api/demo/scenarios")
+def scenarios(_: Researcher) -> list[dict]:
+    return DEMO.scenarios()
+
+
+@app.get("/api/demo/audio/{clip_id}")
+def clip_audio(clip_id: str, _: Researcher) -> FileResponse:
+    clip = DEMO.clips().get(clip_id)
+    if clip is None:
+        raise HTTPException(404, "Unknown clip.")
+    return FileResponse(clip.path, media_type="audio/wav")
+
+
+@app.post("/api/demo/run/{clip_id}")
+def run_clip(clip_id: str, _: Researcher) -> dict:
+    """Run one stored clip through the full pipeline now, with both agents on identical input."""
+    clip = DEMO.clips().get(clip_id)
+    if clip is None:
+        raise HTTPException(404, "Unknown clip.")
+    domain = Domain(clip.domain)
+    result = _analyze(
+        Path(clip.path).read_bytes(), domain, clip.agent_prompt, ("emotion", "baseline")
+    )
+    for decision in result["decisions"].values():
+        reply = REPLIES.write(
+            domain, Action(decision["action"]), clip.agent_prompt, result["transcript"]
+        )
+        decision["reply"], decision["reply_source"] = reply.text, reply.source
+    return result
+
+
+@app.get("/api/results")
+def results(_: Researcher) -> dict:
+    return DEMO.results()
+
+
+@app.get("/api/results/export")
+def export(_: Researcher, format: str = "csv"):
+    if format == "json":
+        return DEMO.results()
+    return PlainTextResponse(
+        DEMO.export_csv(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=eava_results.csv"},
+    )
+
+
+# Web app ----------------------------------------------------------------------------------
+
+if WEB_DIST.exists():
+    app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str) -> FileResponse:
+        root = WEB_DIST.resolve()
+        file = (root / path).resolve()
+        inside = file.is_relative_to(root) and file.is_file()
+        return FileResponse(file if path and inside else root / "index.html")
