@@ -99,6 +99,12 @@ def main() -> int:
         perceptions.append(perception)
         heard = perception.emotion.top_label.value if perception.emotion else "-"
         print(f"[{number}/{len(clips)}] {clip.clip_id}: tone {clip.tone} -> {heard}", flush=True)
+    failed = [p for p in perceptions if p.degraded]
+    if perceiver.ser and failed:
+        print(f"WARNING: SER failed on {len(failed)} clips, e.g. {failed[0].ser_error}", flush=True)
+        if len(failed) == len(perceptions):
+            print("SER failed on every clip; stopping instead of reporting emotion-free results.")
+            return 1
     ser_model = perceiver.ser.model_name if perceiver.ser else None
     label_map = perceiver.ser.label_map.version if perceiver.ser else None
     asr_model = perceiver.asr.model_name
