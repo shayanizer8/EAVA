@@ -8,6 +8,7 @@ scripted words instead of Whisper's), ASR word error rate, SER tone accuracy, an
 import argparse
 import gc
 import json
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -48,12 +49,21 @@ def score(clips, decisions) -> list[Prediction]:
     return predictions
 
 
-def run_policy(run_dir: Path, contexts: list[FusionContext]):
+def run_policy(run_dir: Path, contexts: list[FusionContext], turn_contexts=()):
+    """Decide all contexts in batches; also time one-at-a-time decisions on turn_contexts,
+    as a live agent would make them."""
     runner = PolicyRunner(run_dir)
     decisions, latency = runner.decide(contexts)
+    turn_ms = []
+    if turn_contexts:
+        runner.decide([turn_contexts[0]])  # warm-up
+        for context in turn_contexts:
+            start = time.perf_counter()
+            runner.decide([context])
+            turn_ms.append((time.perf_counter() - start) * 1000)
     del runner
     gc.collect()
-    return decisions, latency
+    return decisions, latency, turn_ms
 
 
 def main() -> int:
@@ -65,6 +75,11 @@ def main() -> int:
     parser.add_argument("--baseline", type=Path, default=Path("runs/policy_baseline"))
     parser.add_argument("--out", type=Path, default=Path("runs/audio_eval"))
     parser.add_argument("--limit", type=int, help="first N clips only (smoke tests)")
+    parser.add_argument(
+        "--turn-latency",
+        action="store_true",
+        help="also time each clip as a live turn (perception + one-at-a-time decision); use on GPU",
+    )
     args = parser.parse_args()
 
     clips = [c for c in read_manifest(args.manifest) if Path(c.path).exists()]
@@ -74,12 +89,16 @@ def main() -> int:
         return 1
 
     perceiver = Perceiver.from_config(args.perception, asr_model=args.asr_model)
-    perceptions = []
+    perceiver.perceive(load_audio(clips[0].path))  # warm-up so the first clip isn't timed cold
+    perceptions, perception_ms = [], []
     for number, clip in enumerate(clips, start=1):
-        perception = perceiver.perceive(load_audio(clip.path))
+        audio = load_audio(clip.path)
+        start = time.perf_counter()
+        perception = perceiver.perceive(audio)  # ASR and SER run concurrently
+        perception_ms.append((time.perf_counter() - start) * 1000)
         perceptions.append(perception)
         heard = perception.emotion.top_label.value if perception.emotion else "-"
-        print(f"[{number}/{len(clips)}] {clip.clip_id}: tone {clip.tone} -> {heard}")
+        print(f"[{number}/{len(clips)}] {clip.clip_id}: tone {clip.tone} -> {heard}", flush=True)
     ser_model = perceiver.ser.model_name if perceiver.ser else None
     label_map = perceiver.ser.label_map.version if perceiver.ser else None
     asr_model = perceiver.asr.model_name
@@ -96,9 +115,12 @@ def main() -> int:
         for ctx, c in zip(contexts, clips, strict=True)
     ]
 
-    emotion_decisions, emotion_ms = run_policy(args.emotion, contexts + oracle)
+    print("Perception done; running the policies...", flush=True)
+    emotion_decisions, emotion_ms, policy_turn_ms = run_policy(
+        args.emotion, contexts + oracle, contexts if args.turn_latency else ()
+    )
     emotion_real, emotion_oracle = emotion_decisions[: len(clips)], emotion_decisions[len(clips) :]
-    baseline_decisions, baseline_ms = run_policy(args.baseline, contexts)
+    baseline_decisions, baseline_ms, _ = run_policy(args.baseline, contexts)
 
     emotion = score(clips, emotion_real)
     baseline = score(clips, baseline_decisions)
@@ -144,7 +166,16 @@ def main() -> int:
             ),
         },
         "policy_latency_ms_per_clip_batched": {"emotion": emotion_ms, "baseline": baseline_ms},
+        "perception_latency_ms": stats(perception_ms),
     }
+    if policy_turn_ms:
+        # Live-turn latency: audio in -> decision out (perception + one emotion-policy call).
+        turns_ms = [p + d for p, d in zip(perception_ms, policy_turn_ms, strict=True)]
+        report["turn_latency_ms"] = {
+            "policy_single": stats(policy_turn_ms),
+            "end_to_end": stats(turns_ms),
+            "under_600ms_rate": float(np.mean([t < 600 for t in turns_ms])),
+        }
 
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "summary.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -202,6 +233,14 @@ def main() -> int:
         f"degraded {s['degraded_turns']}, p50 {s['latency_ms'].get('p50', 0):.0f} ms"
     )
     print(f"SER heard (intended -> heard): {s['confusion_intended_to_heard']}")
+    print(f"Perception (ASR || SER) p50 {report['perception_latency_ms']['p50']:.0f} ms")
+    if "turn_latency_ms" in report:
+        t = report["turn_latency_ms"]
+        print(
+            f"Live turn: policy p50 {t['policy_single']['p50']:.0f} ms | end-to-end "
+            f"p50 {t['end_to_end']['p50']:.0f} ms, p95 {t['end_to_end']['p95']:.0f} ms | "
+            f"under 600 ms: {t['under_600ms_rate']:.0%}"
+        )
     print(f"Reports: {args.out / 'summary.json'}, {args.out / 'clips.jsonl'}")
     return 0
 
