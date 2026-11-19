@@ -7,7 +7,8 @@ import pytest
 from research.policy.config import TrainConfig
 from research.policy.metrics import Prediction, decision_metrics, mcnemar, paired_correctness
 from research.policy.prompt import ACTIONS, format_context
-from shared.contracts import Action, EmotionScores, FusionContext
+from research.policy.subsample import subsample_families
+from shared.contracts import Action, EmotionScores, FusionContext, PolicyExample, Split
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -123,3 +124,37 @@ def test_config_rejects_bad_class_weights(weights: list[float]) -> None:
 def test_configs_weight_escalate() -> None:
     config = TrainConfig.from_yaml(ROOT / "configs" / "policy_emotion.yaml")
     assert config.class_weights == [1.0, 1.0, 2.0]
+
+
+@pytest.mark.parametrize("fraction", [0.0, -0.5, 1.5])
+def test_config_rejects_bad_train_fraction(fraction: float) -> None:
+    with pytest.raises(ValueError, match="train_fraction"):
+        TrainConfig(run_name="x", use_emotion=True, train_fraction=fraction)
+
+
+def _train_rows() -> list[PolicyExample]:
+    path = ROOT / "data" / "policy_dataset.jsonl"
+    if not path.exists():
+        pytest.skip("dataset not built")
+    with path.open(encoding="utf-8") as handle:
+        rows = [PolicyExample.model_validate_json(line) for line in handle if line.strip()]
+    return [row for row in rows if row.split == Split.TRAIN]
+
+
+def test_subsample_keeps_whole_families_per_domain() -> None:
+    rows = _train_rows()
+    kept = subsample_families(rows, 0.5, seed=42)
+    kept_families = {row.scenario_family_id for row in kept}
+    # Every row of a kept family is kept, so families are never split.
+    assert kept == [row for row in rows if row.scenario_family_id in kept_families]
+    for domain in {row.context.domain for row in rows}:
+        all_fams = {r.scenario_family_id for r in rows if r.context.domain == domain}
+        kept_fams = {r.scenario_family_id for r in kept if r.context.domain == domain}
+        assert len(kept_fams) == -(-len(all_fams) // 2)
+
+
+def test_subsample_is_seeded_and_full_fraction_is_identity() -> None:
+    rows = _train_rows()
+    assert subsample_families(rows, 1.0, seed=1) == rows
+    assert subsample_families(rows, 0.25, seed=3) == subsample_families(rows, 0.25, seed=3)
+    assert subsample_families(rows, 0.25, seed=3) != subsample_families(rows, 0.25, seed=4)

@@ -17,6 +17,10 @@ def main() -> int:
         "--base-model", help="override base_model, e.g. a tiny model for smoke tests"
     )
     parser.add_argument("--epochs", type=int, help="override epochs")
+    parser.add_argument("--seed", type=int, help="override seed")
+    parser.add_argument(
+        "--train-fraction", type=float, help="keep this share of training families (0-1]"
+    )
     parser.add_argument("--limit", type=int, help="cap examples per split (smoke tests only)")
     args = parser.parse_args()
 
@@ -26,6 +30,10 @@ def main() -> int:
         overrides["base_model"] = args.base_model
     if args.epochs:
         overrides["epochs"] = args.epochs
+    if args.seed is not None:
+        overrides["seed"] = args.seed
+    if args.train_fraction is not None:
+        overrides["train_fraction"] = args.train_fraction
     if overrides:
         config = TrainConfig(**(config.to_dict() | overrides))
     out = args.out or Path("runs") / config.run_name

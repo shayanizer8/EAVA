@@ -30,8 +30,12 @@ class TrainConfig:
     seed: int = 42
     # Loss weight per action in ACTIONS order (Proceed, Clarify, Escalate); None = equal.
     class_weights: list[float] | None = None
+    # Share of training families kept (learning curves); validation and test stay whole.
+    train_fraction: float = 1.0
 
     def __post_init__(self) -> None:
+        if not 0 < self.train_fraction <= 1:
+            raise ValueError("train_fraction must be in (0, 1]")
         if self.class_weights is not None and (
             len(self.class_weights) != 3 or any(w <= 0 for w in self.class_weights)
         ):

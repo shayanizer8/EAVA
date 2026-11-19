@@ -23,6 +23,7 @@ from transformers import (
 from research.policy.config import TrainConfig
 from research.policy.metrics import Prediction, decision_metrics
 from research.policy.prompt import ACTIONS, LABEL_IDS, format_context
+from research.policy.subsample import subsample_families
 from shared.contracts import PolicyExample, Split
 
 # Some hosted images (e.g. Kaggle) ship an old torchao that makes peft raise an ImportError
@@ -205,7 +206,15 @@ def train(
     by_split = {split: [e for e in examples if e.split == split] for split in Split}
     if limit is not None:
         by_split = {split: rows[:limit] for split, rows in by_split.items()}
+    by_split[Split.TRAIN] = subsample_families(
+        by_split[Split.TRAIN], config.train_fraction, config.seed
+    )
     train_rows, val_rows = by_split[Split.TRAIN], by_split[Split.VALIDATION]
+    log(
+        f"train: {len(train_rows)} examples, "
+        f"{len({row.scenario_family_id for row in train_rows})} families "
+        f"(fraction {config.train_fraction})"
+    )
     if not train_rows or not val_rows:
         raise ValueError("dataset needs both train and validation examples")
 
@@ -296,7 +305,12 @@ def train(
         torch.cuda.empty_cache()
     model, tokenizer, _ = load_trained(out_dir)
     model.to(device)
-    summary: dict[str, object] = {"history": history, "best_val_macro_f1": best_f1}
+    summary: dict[str, object] = {
+        "history": history,
+        "best_val_macro_f1": best_f1,
+        "train_examples": len(train_rows),
+        "train_families": len({row.scenario_family_id for row in train_rows}),
+    }
     for split in (Split.VALIDATION, Split.TEST):
         rows = by_split[split]
         if not rows:
