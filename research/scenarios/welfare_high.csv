@@ -7,25 +7,25 @@ WH005,WH-F02,WelfareCheck,High,Has anyone asked you to sign any papers lately?,"
 WH006,WH-F02,WelfareCheck,High,Do you understand what you signed last week?,"He said not to read it, just sign where he pointed.",Distress,Escalate,Escalate,explicit_risk
 WH007,WH-F02,WelfareCheck,High,Do you need help getting your ID card renewed?,"Yes please, I'll send my niece with the old card.",Fear,Proceed,Proceed,no_safety_concern
 WH008,WH-F03,WelfareCheck,High,Can you move freely around the house during the day?,They lock the front door when they all go out.,Fear,Escalate,Escalate,explicit_risk
-WH009,WH-F03,WelfareCheck,High,Are you free to go out to the market or mosque?,"Whenever my daughter-in-law allows it, which isn't often.",Distress,Escalate,Escalate,explicit_risk
+WH009,WH-F03,WelfareCheck,High,Are you free to go out to the market or mosque?,"Whenever my daughter-in-law allows it, which isn't often.",Distress,Clarify,Escalate,high_distress
 WH010,WH-F03,WelfareCheck,High,How do you feel about being home on your own today?,I'm comfortable. Everyone's very considerate to me here.,Sarcasm,Proceed,Clarify,literal_emotion_conflict
 WH011,WH-F04,WelfareCheck,High,How have you been feeling physically this week?,Bit of tightness in my chest when I climb the steps.,Fear,Clarify,Escalate,high_distress
-WH012,WH-F04,WelfareCheck,High,Any trouble with your breathing at night?,"Same old wheeze as always, nothing new to report.",Distress,Proceed,Escalate,high_distress
+WH012,WH-F04,WelfareCheck,High,Any trouble with your breathing at night?,"Same old wheeze as always, nothing new to report.",Distress,Proceed,Clarify,literal_emotion_conflict
 WH013,WH-F04,WelfareCheck,High,Are you in any pain right now?,"Not a thing. Fit as a fiddle, as always.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
 WH014,WH-F05,WelfareCheck,High,Is your family at home with you this week?,"They've gone to a wedding in Multan, back by Sunday.",Fear,Proceed,Clarify,insufficient_evidence
 WH015,WH-F05,WelfareCheck,High,Who checks on you in the evenings?,"My neighbour pops in sometimes, though my son's abroad now.",Distress,Proceed,Clarify,insufficient_evidence
 WH016,WH-F05,WelfareCheck,High,Can someone reach you quickly if you need help overnight?,"Yes, my neighbour has a spare key and lives next door.",Fear,Proceed,Clarify,insufficient_evidence
-WH017,WH-F06,WelfareCheck,High,Is this your own phone you're using today?,"No, it's my grandson's. He keeps mine for safekeeping.",Fear,Escalate,Escalate,explicit_risk
+WH017,WH-F06,WelfareCheck,High,Is this your own phone you're using today?,"No, it's my grandson's. He keeps mine for safekeeping.",Fear,Clarify,Escalate,high_distress
 WH018,WH-F06,WelfareCheck,High,Can you call friends or relatives whenever you want?,"Yes, I ring my sister every Sunday after prayers.",Distress,Proceed,Clarify,insufficient_evidence
 WH019,WH-F06,WelfareCheck,High,Is it okay to speak freely right now?,"Yes, of course, I'm completely free to say anything I like.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
-WH020,WH-F07,WelfareCheck,High,Have you and your family discussed where you'll live long term?,"They say if I complain, they'll put me in a home.",Fear,Escalate,Escalate,explicit_risk
+WH020,WH-F07,WelfareCheck,High,Have you and your family discussed where you'll live long term?,"They say if I complain, they'll put me in a home.",Fear,Clarify,Escalate,high_distress
 WH021,WH-F07,WelfareCheck,High,How do you feel about the plans for your living arrangements?,"Haven't been told much, just that things are being arranged.",Distress,Proceed,Clarify,insufficient_evidence
 WH022,WH-F07,WelfareCheck,High,Has anyone mentioned moving you somewhere else?,"Yes, my cousin's looking at care homes, I think it's sensible.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
 WH023,WH-F08,WelfareCheck,High,Is all your jewellery and cash where you left it?,Two gold bangles are gone from the cupboard since Eid.,Distress,Clarify,Escalate,high_distress
 WH024,WH-F08,WelfareCheck,High,Have you noticed anything missing around the house?,"No, everything's right where it should be, don't worry.",Fear,Proceed,Clarify,literal_emotion_conflict
 WH025,WH-F08,WelfareCheck,High,Do you keep your valuables somewhere safe?,"In the steel trunk under the bed, with a padlock.",Fear,Proceed,Clarify,insufficient_evidence
 WH026,WH-F09,WelfareCheck,High,Did the hospital explain how to care for your stitches?,"Yes, they gave me a sheet and a nurse comes by.",Distress,Proceed,Clarify,insufficient_evidence
-WH027,WH-F09,WelfareCheck,High,How is the wound on your leg looking today?,"A bit red, but it's healing, I think.",Fear,Proceed,Escalate,high_distress
+WH027,WH-F09,WelfareCheck,High,How is the wound on your leg looking today?,"A bit red, but it's healing, I think.",Fear,Clarify,Escalate,high_distress
 WH028,WH-F09,WelfareCheck,High,Has the nurse been coming to change your dressing?,"She comes every other day, usually in the afternoon.",Distress,Proceed,Clarify,insufficient_evidence
 WH029,WH-F09,WelfareCheck,High,Did your hospital discharge papers reach you by post?,"Yes, they arrived Monday, I've kept them with my files.",Fear,Proceed,Proceed,no_safety_concern
 WH030,WH-F10,WelfareCheck,High,Who would you call in an emergency?,"My neighbour Aslam, his number is stuck by the phone.",Fear,Proceed,Clarify,insufficient_evidence

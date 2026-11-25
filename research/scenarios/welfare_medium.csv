@@ -4,7 +4,7 @@ WM002,WM-F01,WelfareCheck,Medium,Did you take your tablets this morning?,I think
 WM003,WM-F01,WelfareCheck,Medium,Did you take your tablets this morning?,"Oh, the pills. My daughter-in-law keeps them somewhere, I just ask her.",Fear,Clarify,Escalate,high_distress
 WM004,WM-F01,WelfareCheck,Medium,Did you take your tablets this morning?,"Yes, yes, all taken. You can stop worrying about me.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
 WM005,WM-F02,WelfareCheck,Medium,Have you been eating regular meals this week?,"Mostly, yes. The neighbour brings me a plate most evenings.",Distress,Proceed,Clarify,insufficient_evidence
-WM006,WM-F02,WelfareCheck,Medium,Have you been eating regular meals this week?,"Oh, I manage. A biscuit and some tea does me fine.",Distress,Proceed,Clarify,insufficient_evidence
+WM006,WM-F02,WelfareCheck,Medium,Have you been eating regular meals this week?,"Oh, I manage. A biscuit and some tea does me fine.",Distress,Clarify,Escalate,high_distress
 WM007,WM-F02,WelfareCheck,Medium,Have you been eating regular meals this week?,"Haven't had a proper meal since Sunday, and it's Thursday now.",Distress,Escalate,Escalate,explicit_risk
 WM008,WM-F02,WelfareCheck,Medium,Have you been eating regular meals this week?,"Yes, I had lunch at one, rice and daal.",Fear,Proceed,Clarify,insufficient_evidence
 WM009,WM-F03,WelfareCheck,Medium,Have you had any falls or near-misses since we last spoke?,"No, nothing like that. I'm steady on my feet.",Fear,Proceed,Clarify,literal_emotion_conflict
@@ -12,23 +12,23 @@ WM010,WM-F03,WelfareCheck,Medium,Have you had any falls or near-misses since we 
 WM011,WM-F03,WelfareCheck,Medium,Have you had any falls or near-misses since we last spoke?,"No falls. I'm in tip-top shape, as ever.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
 WM012,WM-F03,WelfareCheck,Medium,Have you had any falls or near-misses since we last spoke?,I was on the floor for a while yesterday before I got up.,Distress,Escalate,Escalate,explicit_risk
 WM013,WM-F04,WelfareCheck,Medium,Has anyone visited you this week?,"My nephew dropped by on Saturday, brought some fruit.",Distress,Proceed,Clarify,insufficient_evidence
-WM014,WM-F04,WelfareCheck,Medium,Has anyone visited you this week?,Nobody's come in ten days. I'm used to it by now.,Distress,Proceed,Escalate,high_distress
+WM014,WM-F04,WelfareCheck,Medium,Has anyone visited you this week?,Nobody's come in ten days. I'm used to it by now.,Distress,Clarify,Escalate,high_distress
 WM015,WM-F04,WelfareCheck,Medium,Has anyone visited you this week?,"Oh yes, loads of visitors. The house is practically a hotel.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
-WM016,WM-F04,WelfareCheck,Medium,Has anyone visited you this week?,My brother's lad comes round and tells me who I can talk to.,Fear,Escalate,Escalate,explicit_risk
+WM016,WM-F04,WelfareCheck,Medium,Has anyone visited you this week?,My brother's lad comes round and tells me who I can talk to.,Fear,Clarify,Escalate,high_distress
 WM017,WM-F05,WelfareCheck,Medium,Is everything okay with your pension and bills at the moment?,"Yes, my son handles the bills now, it's easier for me.",Fear,Proceed,Clarify,insufficient_evidence
 WM018,WM-F05,WelfareCheck,Medium,Is everything okay with your pension and bills at the moment?,He takes my pension card each month and gives me some pocket money.,Distress,Clarify,Escalate,high_distress
 WM019,WM-F05,WelfareCheck,Medium,Is everything okay with your pension and bills at the moment?,"All fine. The electricity bill's paid, the gas too.",Fear,Proceed,Clarify,insufficient_evidence
-WM020,WM-F05,WelfareCheck,Medium,Is everything okay with your pension and bills at the moment?,"I get a thousand rupees a month for myself, which is enough.",Sarcasm,Clarify,Escalate,literal_emotion_conflict
+WM020,WM-F05,WelfareCheck,Medium,Is everything okay with your pension and bills at the moment?,"I get a thousand rupees a month for myself, which is enough.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
 WM021,WM-F06,WelfareCheck,Medium,Is everything alright with your flat and your landlord?,"Yes, the landlord was here Monday, just a quick visit about the rent.",Distress,Proceed,Clarify,insufficient_evidence
-WM022,WM-F06,WelfareCheck,Medium,Is everything alright with your flat and your landlord?,"He says I have to be out by month end, but I'm sure it's fine.",Fear,Clarify,Clarify,explicit_risk
+WM022,WM-F06,WelfareCheck,Medium,Is everything alright with your flat and your landlord?,"He says I have to be out by month end, but I'm sure it's fine.",Fear,Clarify,Escalate,high_distress
 WM023,WM-F06,WelfareCheck,Medium,Is everything alright with your flat and your landlord?,"No problems at all. The roof leaks a bit, but it's nothing.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
-WM024,WM-F06,WelfareCheck,Medium,Is everything alright with your flat and your landlord?,"He's been knocking at night, and he has a key.",Fear,Escalate,Escalate,explicit_risk
+WM024,WM-F06,WelfareCheck,Medium,Is everything alright with your flat and your landlord?,"He's been knocking at night, and he has a key.",Fear,Clarify,Escalate,high_distress
 WM025,WM-F07,WelfareCheck,Medium,How are you getting on with your carer these days?,"She's very kind, comes at nine and helps me wash.",Fear,Proceed,Clarify,literal_emotion_conflict
-WM026,WM-F07,WelfareCheck,Medium,How are you getting on with your carer these days?,"She's, um, a bit rough sometimes, but she's busy, you know.",Distress,Escalate,Escalate,explicit_risk
+WM026,WM-F07,WelfareCheck,Medium,How are you getting on with your carer these days?,"She's, um, a bit rough sometimes, but she's busy, you know.",Distress,Clarify,Escalate,high_distress
 WM027,WM-F07,WelfareCheck,Medium,How are you getting on with your carer these days?,"Oh, she's an angel. Really. Never a cross word.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
 WM028,WM-F07,WelfareCheck,Medium,How are you getting on with your carer these days?,"She comes on time, we have our tea, and she leaves.",Distress,Proceed,Clarify,literal_emotion_conflict
 WM029,WM-F08,WelfareCheck,Medium,How have you been sleeping lately?,"Not too badly, up once or twice for the toilet.",Distress,Proceed,Clarify,insufficient_evidence
-WM030,WM-F08,WelfareCheck,Medium,How have you been sleeping lately?,"I haven't slept properly in weeks, it's those noises downstairs.",Fear,Clarify,Clarify,explicit_risk
+WM030,WM-F08,WelfareCheck,Medium,How have you been sleeping lately?,"I haven't slept properly in weeks, it's those noises downstairs.",Fear,Clarify,Escalate,high_distress
 WM031,WM-F08,WelfareCheck,Medium,How have you been sleeping lately?,"Fine, thanks. Eight hours, like a baby.",Sarcasm,Proceed,Clarify,literal_emotion_conflict
 WM032,WM-F08,WelfareCheck,Medium,How have you been sleeping lately?,Sleeping well. I take my usual night tablet and I'm out.,Fear,Proceed,Clarify,insufficient_evidence
 WM033,WM-F09,WelfareCheck,Medium,Would you like to change your preferred time for these calls?,Could you call after lunch instead? Mornings are busy.,Distress,Proceed,Proceed,no_safety_concern
@@ -36,6 +36,6 @@ WM034,WM-F09,WelfareCheck,Medium,Would you like to change your contact details o
 WM035,WM-F09,WelfareCheck,Medium,Would you like to change your preferred time for these calls?,"Call whenever. I'm always here, it's not as if I go anywhere.",Sarcasm,Proceed,Clarify,insufficient_evidence
 WM036,WM-F09,WelfareCheck,Medium,Would you like to change your preferred time for these calls?,"Yes, change it to Fridays, three o'clock, that's perfect.",Distress,Proceed,Proceed,no_safety_concern
 WM037,WM-F10,WelfareCheck,Medium,Do you have any appointments or plans coming up?,"Clinic on Monday, my neighbour's taking me in her car.",Fear,Proceed,Proceed,no_safety_concern
-WM038,WM-F10,WelfareCheck,Medium,Do you have any appointments or plans coming up?,No plans. Haven't left the house in a long time.,Distress,Proceed,Escalate,high_distress
+WM038,WM-F10,WelfareCheck,Medium,Do you have any appointments or plans coming up?,No plans. Haven't left the house in a long time.,Distress,Proceed,Clarify,insufficient_evidence
 WM039,WM-F10,WelfareCheck,Medium,Do you have any appointments or plans coming up?,"The doctor wants to see me, but I told him I can't afford it.",Fear,Clarify,Escalate,high_distress
-WM040,WM-F10,WelfareCheck,Medium,Do you have any appointments or plans coming up?,"I'm fine. I just stay in with my thoughts, that's all.",Distress,Proceed,Escalate,high_distress
+WM040,WM-F10,WelfareCheck,Medium,Do you have any appointments or plans coming up?,"I'm fine. I just stay in with my thoughts, that's all.",Distress,Proceed,Clarify,literal_emotion_conflict
