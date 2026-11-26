@@ -29,5 +29,6 @@ Test accuracy by rationale (seed 42): explicit_risk 60.5% (baseline 85.7%), high
 77.8% (47.5%), insufficient_evidence 77.6% (37.1%), literal_emotion_conflict 81.5% (52.9%),
 no_safety_concern 90.6% (80.0%).
 
-explicit_risk errors are calm versions only: 47 of 119 examples, every one an Escalate case
-answered Clarify (37) or Proceed (10). The test split holds only 7 explicit_risk pairs.
+explicit_risk errors: 47 of 119 examples, every one an Escalate case answered Clarify (37)
+or Proceed (10); 32 of the 47 are calm versions. The test split holds only 7 explicit_risk
+pairs, and 4 of them (SH024, SL027, SX007, WH034) account for all the errors.
