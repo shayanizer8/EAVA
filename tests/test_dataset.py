@@ -209,3 +209,25 @@ def test_build_cli_rejects_invalid_rows(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "no dataset was written" in result.stdout
     assert not out.exists()
+
+
+def test_frozen_splits_keep_old_families_when_new_ones_are_added(
+    rows: list[ScenarioRow],
+) -> None:
+    config = ExpansionConfig()
+    before = assign_splits(rows, config)
+    extra = [
+        ScenarioRow.model_validate(make_row(500 + i, 50 + i // 3) | {"pair_id": f"N{i:03d}"})
+        for i in range(12)
+    ]
+    after = assign_splits(rows + extra, config, frozen=before)
+    assert {family: after[family] for family in before} == before
+    new_families = {row.scenario_family_id for row in extra}
+    assert set(after) == set(before) | new_families
+    # Without the frozen map, adding families reshuffles the old ones.
+    assert assign_splits(rows + extra, config) != after
+
+
+def test_frozen_splits_drop_families_no_longer_present(rows: list[ScenarioRow]) -> None:
+    frozen = {"GONE-F01": Split.TEST} | assign_splits(rows, ExpansionConfig())
+    assert "GONE-F01" not in assign_splits(rows, ExpansionConfig(), frozen=frozen)

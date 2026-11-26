@@ -5,6 +5,10 @@ synthetic SER readings: clear, mixed, and a low-confidence wrong top label. Each
 gets one example with SER unavailable, labelled with the pair's fallback action. Splits are
 assigned by scenario family within each domain and risk tier, so related wordings never
 cross between train, validation, and test.
+
+A frozen split map (family -> split) keeps earlier families in their split when new families
+are added, so results stay comparable across dataset versions; only families missing from
+the map are assigned, among themselves.
 """
 
 from collections import Counter, defaultdict
@@ -91,8 +95,22 @@ def synthesize_emotion(
     return _to_scores(values), round(confidence, 4)
 
 
-def assign_splits(rows: list[ScenarioRow], config: ExpansionConfig) -> dict[str, Split]:
-    """Map each scenario family to a split, stratified by domain and risk tier."""
+def assign_splits(
+    rows: list[ScenarioRow],
+    config: ExpansionConfig,
+    frozen: dict[str, Split] | None = None,
+) -> dict[str, Split]:
+    """Map each scenario family to a split, stratified by domain and risk tier.
+
+    Families in `frozen` keep their split; the others are assigned among themselves.
+    """
+    frozen = frozen or {}
+    splits = _stratified_splits([r for r in rows if r.scenario_family_id not in frozen], config)
+    present = {row.scenario_family_id for row in rows}
+    return splits | {family: split for family, split in frozen.items() if family in present}
+
+
+def _stratified_splits(rows: list[ScenarioRow], config: ExpansionConfig) -> dict[str, Split]:
     groups: dict[tuple[Domain, RiskTier], set[str]] = defaultdict(set)
     family_group: dict[str, tuple[Domain, RiskTier]] = {}
     for row in rows:
@@ -139,14 +157,18 @@ def _context(
     )
 
 
-def expand_rows(rows: list[ScenarioRow], config: ExpansionConfig) -> list[PolicyExample]:
+def expand_rows(
+    rows: list[ScenarioRow],
+    config: ExpansionConfig,
+    frozen_splits: dict[str, Split] | None = None,
+) -> list[PolicyExample]:
     """Expand validated pairs into training examples with deterministic randomness."""
     pair_ids = Counter(row.pair_id for row in rows)
     duplicates = sorted(pair_id for pair_id, count in pair_ids.items() if count > 1)
     if duplicates:
         raise ValueError(f"duplicate pair_id across files: {', '.join(duplicates)}")
 
-    splits = assign_splits(rows, config)
+    splits = assign_splits(rows, config, frozen_splits)
     rng = np.random.default_rng(config.seed + 1)
     plan = (
         (EmotionProfile.CLEAR, config.clear_per_tone),

@@ -8,7 +8,9 @@ from dataclasses import asdict
 from pathlib import Path
 
 from research.dataset import ExpansionConfig, expand_rows, summarize
-from shared.contracts import SCHEMA_VERSION, ScenarioRow, load_scenarios_csv
+from shared.contracts import SCHEMA_VERSION, ScenarioRow, Split, load_scenarios_csv
+
+FROZEN_SPLITS = Path("research/scenarios/frozen_splits.json")
 
 
 def sha256(path: Path) -> str:
@@ -34,6 +36,15 @@ def main() -> int:
     parser.add_argument("--mixed", type=int, default=ExpansionConfig.mixed_per_tone)
     parser.add_argument("--wrong-top", type=int, default=ExpansionConfig.wrong_top_per_tone)
     parser.add_argument("--unavailable", type=int, default=ExpansionConfig.unavailable_per_pair)
+    parser.add_argument(
+        "--frozen-splits",
+        type=Path,
+        default=FROZEN_SPLITS,
+        help="JSON map family -> split kept fixed (used if the file exists)",
+    )
+    parser.add_argument(
+        "--no-frozen-splits", action="store_true", help="assign every family afresh"
+    )
     args = parser.parse_args()
 
     config = ExpansionConfig(
@@ -63,8 +74,16 @@ def main() -> int:
         print("Fix the errors above; no dataset was written.")
         return 1
 
+    frozen_path = None if args.no_frozen_splits else args.frozen_splits
+    frozen = None
+    if frozen_path is not None and frozen_path.exists():
+        raw = json.loads(frozen_path.read_text(encoding="utf-8"))
+        frozen = {family: Split(split) for family, split in raw.items()}
+        new = sorted({row.scenario_family_id for row in rows} - set(frozen))
+        print(f"Frozen splits: {len(frozen)} families kept, {len(new)} new families assigned")
+
     try:
-        examples = expand_rows(rows, config)
+        examples = expand_rows(rows, config, frozen)
     except ValueError as error:
         print(error)
         return 1
@@ -79,6 +98,9 @@ def main() -> int:
         "schema_version": SCHEMA_VERSION,
         "config": asdict(config),
         "inputs": [{"path": path.as_posix(), "sha256": sha256(path)} for path in files],
+        "frozen_splits": (
+            {"path": frozen_path.as_posix(), "sha256": sha256(frozen_path)} if frozen else None
+        ),
         "output": {"path": args.out.as_posix(), "sha256": sha256(args.out)},
         "summary": summary,
     }
