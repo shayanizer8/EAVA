@@ -73,7 +73,7 @@ class DemoData:
             tables["real_audio"] = {
                 "title": f"Real audio ({summary['clips']} clips)",
                 "note": (
-                    f"Gemini TTS test clips through {summary['models']['asr']} + SER on a GPU."
+                    f"Gemini TTS test clips through Whisper {summary['models']['asr']} + SER."
                 ),
                 "rows": _rows(summary["baseline"], summary["emotion_aware"]),
                 "mcnemar": summary["mcnemar_emotion_vs_baseline"],
