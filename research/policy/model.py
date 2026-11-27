@@ -22,6 +22,7 @@ from transformers import (
 
 from research.policy.config import TrainConfig
 from research.policy.metrics import Prediction, decision_metrics
+from research.policy.dropout import fallback_actions, hide_emotion
 from research.policy.prompt import ACTIONS, LABEL_IDS, format_context
 from research.policy.subsample import subsample_families
 from shared.contracts import PolicyExample, Split
@@ -223,6 +224,12 @@ def train(
 
     train_texts = texts(train_rows)
     train_labels = torch.tensor([LABEL_IDS[row.action] for row in train_rows])
+    # Emotion dropout: the text and label each example takes when its reading is hidden.
+    fallback = fallback_actions(train_rows)
+    hidden_texts = [
+        format_context(hide_emotion(row.context), config.use_emotion) for row in train_rows
+    ]
+    hidden_labels = torch.tensor([LABEL_IDS[fallback[row.pair_id]] for row in train_rows])
 
     model, tokenizer = build_model(config)
     model.to(device)
@@ -255,12 +262,23 @@ def train(
     for epoch in range(1, config.epochs + 1):
         model.train()
         order = torch.randperm(len(train_rows), generator=generator).tolist()
+        # Drawn only when enabled, so runs without dropout keep their exact shuffles.
+        hide = (
+            (torch.rand(len(train_rows), generator=generator) < config.emotion_dropout).tolist()
+            if config.emotion_dropout
+            else [False] * len(train_rows)
+        )
+        if config.emotion_dropout:
+            log(f"epoch {epoch}: emotion hidden on {sum(hide)} of {len(hide)} examples")
         running, batches = 0.0, 0
         optimizer.zero_grad()
         for step, start in enumerate(range(0, len(order), config.batch_size), start=1):
             index = order[start : start + config.batch_size]
-            batch = _encode(tokenizer, [train_texts[i] for i in index], config.max_length, device)
-            labels = train_labels[index].to(device)
+            batch_texts = [hidden_texts[i] if hide[i] else train_texts[i] for i in index]
+            batch = _encode(tokenizer, batch_texts, config.max_length, device)
+            labels = torch.stack(
+                [hidden_labels[i] if hide[i] else train_labels[i] for i in index]
+            ).to(device)
             with torch.autocast(device.type, dtype=torch.float16, enabled=use_amp):
                 logits = model(**batch).logits
             loss = torch.nn.functional.cross_entropy(logits.float(), labels, weight=class_weights)

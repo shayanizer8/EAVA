@@ -7,6 +7,7 @@ import pytest
 from research.policy.config import TrainConfig
 from research.policy.metrics import Prediction, decision_metrics, mcnemar, paired_correctness
 from research.policy.prompt import ACTIONS, format_context
+from research.policy.dropout import fallback_actions, hide_emotion
 from research.policy.subsample import subsample_families
 from shared.contracts import Action, EmotionScores, FusionContext, PolicyExample, Split
 
@@ -158,3 +159,36 @@ def test_subsample_is_seeded_and_full_fraction_is_identity() -> None:
     assert subsample_families(rows, 1.0, seed=1) == rows
     assert subsample_families(rows, 0.25, seed=3) == subsample_families(rows, 0.25, seed=3)
     assert subsample_families(rows, 0.25, seed=3) != subsample_families(rows, 0.25, seed=4)
+
+
+def test_dropout_config_differs_from_emotion_config_only_in_dropout() -> None:
+    main = TrainConfig.from_yaml(ROOT / "configs" / "policy_emotion.yaml").to_dict()
+    drop = TrainConfig.from_yaml(ROOT / "configs" / "policy_emotion_dropout.yaml").to_dict()
+    assert {k for k in main if main[k] != drop[k]} == {"run_name", "emotion_dropout"}
+    assert drop["emotion_dropout"] == 0.3 and main["emotion_dropout"] == 0.0
+
+
+@pytest.mark.parametrize(
+    ("use_emotion", "dropout"), [(True, -0.1), (True, 1.0), (False, 0.3)]
+)
+def test_config_rejects_bad_emotion_dropout(use_emotion: bool, dropout: float) -> None:
+    with pytest.raises(ValueError, match="emotion_dropout"):
+        TrainConfig(run_name="x", use_emotion=use_emotion, emotion_dropout=dropout)
+
+
+def test_hidden_context_reads_as_unavailable() -> None:
+    hidden = hide_emotion(context(True))
+    assert "Voice emotion: unavailable" in format_context(hidden, use_emotion=True)
+    assert format_context(hidden, False) == format_context(context(True), False)
+
+
+def test_fallback_actions_match_dataset_unavailable_labels() -> None:
+    rows = _train_rows()
+    fallback = fallback_actions(rows)
+    tone_rows = [r for r in rows if r.emotion_profile.value != "unavailable"]
+    derived = fallback_actions(tone_rows)
+    assert derived == fallback
+    escalate_both = next(r for r in rows if r.rationale_code.value == "explicit_risk")
+    assert fallback[escalate_both.pair_id] == escalate_both.action
+    tone_driven = next(r for r in rows if r.rationale_code.value == "high_distress")
+    assert fallback[tone_driven.pair_id] == Action.CLARIFY

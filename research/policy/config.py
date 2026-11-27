@@ -32,8 +32,15 @@ class TrainConfig:
     class_weights: list[float] | None = None
     # Share of training families kept (learning curves); validation and test stay whole.
     train_fraction: float = 1.0
+    # Share of training examples per epoch whose emotion reading is hidden (emotion-aware
+    # policy only); see research/policy/dropout.py.
+    emotion_dropout: float = 0.0
 
     def __post_init__(self) -> None:
+        if not 0 <= self.emotion_dropout < 1:
+            raise ValueError("emotion_dropout must be in [0, 1)")
+        if self.emotion_dropout and not self.use_emotion:
+            raise ValueError("emotion_dropout only applies when use_emotion is true")
         if not 0 < self.train_fraction <= 1:
             raise ValueError("train_fraction must be in (0, 1]")
         if self.class_weights is not None and (
