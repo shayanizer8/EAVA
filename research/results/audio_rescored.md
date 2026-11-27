@@ -15,3 +15,18 @@ are unchanged; 12 of the 84 gold labels changed (12 of 42 pairs touched).
 Laptop CPU: emotion-aware 71.4% (was 75.0%), baseline 54.8%; McNemar 19 vs 5, p = 0.007.
 
 The FYP-2 retrained models have not yet been run on audio (their adapters were not kept).
+
+## FYP-2 run 2, seed 42 (the live model from 2026-11-27)
+
+Laptop CPU, Whisper small.en, corrected labels (runs/fyp2_run2_s42/audio_eval):
+
+| 84 clips | Baseline | Emotion-aware | FYP-1 emotion-aware, same setup |
+|---|---|---|---|
+| Accuracy | 54.8% | **71.4%** | 71.4% |
+| Macro-F1 | 0.534 | 0.723 | 0.717 |
+| Both clips of a pair correct | 9/42 | 21/42 | 20/42 |
+| Recall P / C / E | 29.6 / 53.3 / 81.5 | 77.8 / 63.3 / 74.1 | 77.8 / 53.3 / 85.2 |
+| McNemar emotion vs baseline | | 21 vs 7, p = 0.013 | 19 vs 5, p = 0.007 |
+
+Same SER readings as before (tone accuracy 71%; 18 of 42 calm clips heard as emotional), which
+remain the main source of audio errors.
