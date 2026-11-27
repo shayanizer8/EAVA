@@ -15,6 +15,11 @@ when idle (a cold start loads the models in about a minute); before a demo, open
 import os
 
 import modal
+import yaml
+
+# Ship the decision models named in configs/app.yaml.
+_PIPELINE = yaml.safe_load(open("configs/app.yaml", encoding="utf-8"))["pipeline"]
+EMOTION_RUN, BASELINE_RUN = _PIPELINE["emotion_run"], _PIPELINE["baseline_run"]
 
 GPU = os.environ.get("EAVA_MODAL_GPU", "L4")
 
@@ -39,8 +44,9 @@ image = (
     .env({"HF_HOME": "/cache/huggingface"})
     .add_local_python_source("research", "services", "shared")
     .add_local_file("configs/perception.yaml", "/root/configs/perception.yaml")
-    .add_local_dir("runs/policy_emotion", "/root/runs/policy_emotion")
-    .add_local_dir("runs/policy_baseline", "/root/runs/policy_baseline")
+    .add_local_file("configs/app.yaml", "/root/configs/app.yaml")
+    .add_local_dir(EMOTION_RUN, f"/root/{EMOTION_RUN}")
+    .add_local_dir(BASELINE_RUN, f"/root/{BASELINE_RUN}")
 )
 
 app = modal.App("eava-gpu", image=image)

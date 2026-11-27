@@ -7,8 +7,11 @@ pipeline:
   # Whisper size when running locally on a CPU (large-v3 takes ~20 s per turn on a laptop).
   local_asr_model: small.en
   perception_config: configs/perception.yaml
-  emotion_run: runs/policy_emotion
-  baseline_run: runs/policy_baseline
+  # Decision models in use: FYP-2 run 2, seed 42 (corrected labels + 55 calm-risk pairs),
+  # chosen on validation accuracy. The FYP-1 models are kept in runs/policy_emotion and
+  # runs/policy_baseline; point these two lines there to switch back.
+  emotion_run: runs/fyp2_run2_s42/emotion
+  baseline_run: runs/fyp2_run2_s42/baseline
 
 calls:
   # Also run the transcript-only baseline on every live turn and store its decision, so
@@ -33,5 +36,6 @@ storage:
 
 demo:
   manifest: data/audio_gemini/manifest.csv
-  audio_results: runs/audio_eval
-  text_results: runs/comparison_test.json
+  # Recorded results shown on the Demo and Results screen; they must come from the models above.
+  audio_results: runs/fyp2_run2_s42/audio_eval
+  text_results: runs/fyp2_run2_s42/comparison_test.json

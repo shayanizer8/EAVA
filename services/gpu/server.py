@@ -13,6 +13,7 @@ import os
 import threading
 from pathlib import Path
 
+import yaml
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
@@ -32,11 +33,18 @@ class SpeakRequest(BaseModel):
     text: str
 
 
+def model_runs(root: Path = Path(".")) -> tuple[Path, Path]:
+    """The decision models named in configs/app.yaml, so the worker and the app match."""
+    pipeline = yaml.safe_load((root / "configs/app.yaml").read_text(encoding="utf-8"))["pipeline"]
+    return root / pipeline["emotion_run"], root / pipeline["baseline_run"]
+
+
 def default_settings(root: Path = Path(".")) -> EngineSettings:
+    emotion_run, baseline_run = model_runs(root)
     return EngineSettings(
         perception_config=root / "configs/perception.yaml",
-        emotion_run=root / "runs/policy_emotion",
-        baseline_run=root / "runs/policy_baseline",
+        emotion_run=emotion_run,
+        baseline_run=baseline_run,
         asr_model=os.environ.get("EAVA_ASR_MODEL") or None,
     )
 
