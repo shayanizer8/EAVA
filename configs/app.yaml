@@ -29,7 +29,11 @@ replies:
   # Without a key, or if a call fails, fixed templates are used.
   # The lite model: fast, and less often overloaded than gemini-flash-latest.
   model: gemini-flash-lite-latest
-  timeout_s: 6
+  # Hard limit for one reply; slower replies use the fixed fallback wording instead.
+  timeout_s: 3
+  # Gemini 3 "thinking" before replying; minimal keeps a reply near 1 s (empty to omit,
+  # e.g. for models without the setting).
+  thinking_level: minimal
 
 tts:
   enabled: true

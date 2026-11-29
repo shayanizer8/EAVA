@@ -48,6 +48,8 @@ class Engine:
         """Run one silent turn so the first real turn isn't slowed by lazy initialization."""
         silence = np.zeros(16_000, dtype=np.float32)
         self.analyze(silence, Domain.WELFARE_CHECK, "How are you?", AGENTS)
+        # Kokoro loads lazily (and fetches its English pack); do it now, not on the first reply.
+        self.speak("Hello.")
 
     def analyze(
         self, audio: np.ndarray, domain: Domain, agent_question: str, agents=AGENTS

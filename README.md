@@ -181,12 +181,41 @@ agents' decisions on the same input, and says when the voice changed the decisio
 
 Where the models run is set in `configs/app.yaml`:
 
-- `pipeline.mode: local` runs them in the API process. On a CPU laptop a turn takes
-  about 15 s with `small.en`; on a GPU it is under a second.
-- `pipeline.mode: remote` sends each turn to a GPU worker (`services/gpu`): Modal
-  (`services/gpu/modal_app.py` has the deploy steps) or any GPU PC running
+- `pipeline.mode: local` runs them in the API process (Whisper `small.en` on a CPU).
+- `pipeline.mode: remote` (the default) sends each turn to a GPU worker (`services/gpu`):
+  Modal (`services/gpu/modal_app.py` has the deploy steps) or any GPU PC running
   `uvicorn services.gpu.server:build --factory`. Set `EAVA_GPU_URL` and `EAVA_GPU_TOKEN` in
   `.env`. If the worker is unreachable, the turn runs locally instead.
+
+In remote mode one request per caller answer does the whole turn on the worker (Whisper
+large-v3 and SER, both policies, the reply from the LLM, and Kokoro speech), over a
+connection kept open between turns. Caller audio goes up as 16 kHz FLAC (lossless) and
+the reply comes back as MP3. The worker needs `EAVA_GPU_TOKEN` and `GEMINI_API_KEY` in
+its Modal secret `eava-gpu`. The LLM reply has a hard 3 s limit (`replies.timeout_s`) and
+asks Gemini for minimal thinking, which cut its median from 5.3 s to 1.2 s.
+
+Measured whole turns (from the end of the caller's answer to the reply audio arriving,
+laptop in Pakistan, 7 turns each, 2026-11-29):
+
+| | Laptop CPU (local) | Modal GPU (remote) |
+|---|---|---|
+| Whole turn, median (range) | 14.7 s (12.4-18.9) | 6.0 s (4.4-8.6) |
+| Decision: ASR, SER, policy | about 6 s | 0.4 s (L4), 0.85 s (T4/A10G) |
+| Kokoro speech | 3.3-6.7 s | 0.3-0.45 s |
+| Gemini reply | 0.9-3 s | 0.8-3 s |
+| Network | - | about 2-3 s (Pakistan to Modal's US region) |
+
+Demo-day checklist (Modal):
+
+1. Start the app (`python -m uvicorn services.api.app:app --port 8000`) and open
+   `http://127.0.0.1:8000/api/health`. Modal stops the worker after 10 idle minutes and a
+   cold start takes about 1-2 minutes, so refresh until `pipeline.state` is `ready`.
+2. Do one test call; the first turn after a cold start is slower.
+3. Keep making calls; each request keeps the worker warm for 10 more minutes.
+4. No internet or Modal down: the app falls back to the laptop automatically (slower), or
+   set `pipeline.mode: local`.
+5. After changing models or `configs/app.yaml`, redeploy:
+   `.venv\Scripts\modal deploy services/gpu/modal_app.py`.
 
 The Demo and Results screen shows each stored test pair's clips, the decisions recorded
 in the audio evaluation of the models in use (`demo.audio_results`), and can rerun a clip live through the

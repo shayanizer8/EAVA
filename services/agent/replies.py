@@ -10,6 +10,7 @@ fixed fallback wording is used so the call never goes silent.
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -18,6 +19,9 @@ from services.agent.script import CONTEXTS, SAFETY_RULES, STYLE_RULES, TEMPLATES
 from shared.contracts import Action, Domain
 
 API = "https://generativelanguage.googleapis.com/v1beta"
+# Runs the LLM request so the call can be abandoned at a hard deadline: urllib's timeout only
+# limits each socket read, so a slow trickle of bytes could otherwise hold a turn for long.
+_LLM_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="llm")
 SENSITIVE = re.compile(r"\b(pin|otp|password|passcode|cvv|card number)\b", re.IGNORECASE)
 # Reassurance that promises an outcome the agent cannot guarantee.
 PROMISES = re.compile(
@@ -80,8 +84,17 @@ def voice_summary(emotion: dict | None) -> str:
 
 
 class AgentWriter:
-    def __init__(self, api_key: str = "", model: str = "gemini-flash-lite-latest", timeout_s=8.0):
+    def __init__(
+        self,
+        api_key: str = "",
+        model: str = "gemini-flash-lite-latest",
+        timeout_s=8.0,
+        thinking_level: str | None = "minimal",
+    ):
         self.api_key, self.model, self.timeout_s = api_key, model, timeout_s
+        # Gemini 3 models reason before answering unless told not to; for a two-sentence
+        # reply that only adds seconds (median 5.3 s vs 1.2 s with "minimal").
+        self.thinking_level = thinking_level
         self.last_error: str | None = None
 
     # Public turns -----------------------------------------------------------------------
@@ -156,7 +169,9 @@ class AgentWriter:
             return Reply(fallback, "template")
         system, prompt = build_prompt(domain, history, action, emotion, task, situation)
         try:
-            text = self._generate(system, prompt)
+            # Hard deadline for the whole request; the caller hears the fallback wording
+            # instead of waiting.
+            text = _LLM_POOL.submit(self._generate, system, prompt).result(self.timeout_s)
         except (urllib.error.URLError, TimeoutError, OSError, KeyError, ValueError) as error:
             self.last_error = f"{type(error).__name__}: {error}"
             return Reply(fallback, "template")
@@ -170,7 +185,15 @@ class AgentWriter:
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.5, "maxOutputTokens": 200},
+            "generationConfig": {
+                "temperature": 0.5,
+                "maxOutputTokens": 200,
+                **(
+                    {"thinkingConfig": {"thinkingLevel": self.thinking_level}}
+                    if self.thinking_level
+                    else {}
+                ),
+            },
         }
         request = urllib.request.Request(
             f"{API}/models/{self.model}:generateContent",

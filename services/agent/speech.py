@@ -29,7 +29,7 @@ class Speaker:
         return self._pipeline
 
     def synthesize(self, text: str) -> bytes | None:
-        """Return a 24 kHz mono WAV of the text, or None if TTS is unavailable."""
+        """Return the text spoken (24 kHz mono MP3, or WAV), or None if TTS is unavailable."""
         with self._lock:
             pipeline = self._load()
             if pipeline is None:
@@ -41,6 +41,26 @@ class Speaker:
                 return None
         if not chunks:
             return None
+        return encode_speech(np.concatenate(chunks))
+
+
+def encode_speech(audio: np.ndarray, rate: int = KOKORO_RATE) -> bytes:
+    """MP3 (about a tenth of a WAV, so it travels quickly from a remote GPU), or WAV if this
+    libsndfile build cannot write MP3."""
+    buffer = io.BytesIO()
+    try:
+        # 0.7 is speech quality at roughly 35 kbit/s (about 40% smaller than the default).
+        sf.write(
+            buffer, audio, rate, format="MP3", subtype="MPEG_LAYER_III", compression_level=0.7
+        )
+    except (sf.LibsndfileError, ValueError, TypeError):
         buffer = io.BytesIO()
-        sf.write(buffer, np.concatenate(chunks), KOKORO_RATE, format="WAV", subtype="PCM_16")
-        return buffer.getvalue()
+        sf.write(buffer, audio, rate, format="WAV", subtype="PCM_16")
+    return buffer.getvalue()
+
+
+def audio_mime(data: bytes | None) -> str | None:
+    """The media type of encoded speech, for the browser's audio player."""
+    if not data:
+        return None
+    return "audio/wav" if data[:4] == b"RIFF" else "audio/mpeg"

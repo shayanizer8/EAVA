@@ -24,6 +24,7 @@ from services.agent.replies import (  # noqa: E402
 )
 from services.agent.script import CONTEXTS, TEMPLATES, situation  # noqa: E402
 from services.api import auth  # noqa: E402
+from services.api.pipeline import LocalPipeline  # noqa: E402
 from shared.contracts import Action, Domain  # noqa: E402
 
 
@@ -71,6 +72,8 @@ class FakePipeline:
 
     def speak(self, text):
         return None
+
+    turn = LocalPipeline.turn  # the real whole-turn logic over the fake models
 
 
 @pytest.fixture()
@@ -421,3 +424,194 @@ def test_fallback_wording_obeys_the_same_rules():
         assert valid(context.closing, False) and valid(context.greeting, False)
         for action, text in TEMPLATES[domain].items():
             assert valid(text, action == Action.CLARIFY), text
+
+
+# Whole turn in one request (remote GPU worker) -------------------------------------------
+
+
+def test_gpu_worker_turn_endpoint_decides_words_and_speaks():
+    import base64
+
+    from services.agent.turn import TurnPlan  # noqa: F401 - plan shape is checked below
+    from services.gpu.server import create_app
+
+    class FakeEngine:
+        def __init__(self):
+            self.fake = FakePipeline()
+            self.spoken = []
+
+        def analyze(self, audio, domain, question, agents):
+            assert audio.dtype.name == "float32" and len(audio) == 16000
+            return self.fake.analyze(b"", domain, question, agents)
+
+        def speak(self, text):
+            self.spoken.append(text)
+            return b"ID3fake-mp3"
+
+        def info(self):
+            return {}
+
+    engine = FakeEngine()
+    worker = TestClient(create_app(engine, "tok", AgentWriter(api_key="")))
+    body = {
+        "audio_b64": base64.b64encode(wav_bytes()).decode(),
+        "domain": "WelfareCheck",
+        "agent_question": "How have you been feeling this week?",
+        "agents": ["emotion", "baseline"],
+        "situation": "after-discharge",
+        "step": 0,
+        "history": [{"role": "agent", "text": "How have you been feeling this week?"}],
+    }
+    assert worker.post("/turn", json=body).status_code == 401
+    reply = worker.post("/turn", json=body, headers={"Authorization": "Bearer tok"}).json()
+    goals = situation(Domain.WELFARE_CHECK, "after-discharge").goals
+    assert reply["plan"]["action"] == "Proceed" and reply["plan"]["step"] == 1
+    assert reply["plan"]["text"].endswith(goals[1].example)
+    assert engine.spoken == [reply["plan"]["text"]]
+    assert reply["audio_mime"] == "audio/mpeg"
+    engine.fake.transcript = " "
+    silent = worker.post("/turn", json=body, headers={"Authorization": "Bearer tok"}).json()
+    assert silent["plan"] is None and silent["audio_b64"] is None
+
+
+def test_remote_turn_uploads_compact_audio_and_falls_back_locally(monkeypatch):
+    import base64
+
+    from services.agent.turn import CallState
+    from services.api.pipeline import RemotePipeline
+
+    fake = FakePipeline()
+    remote = RemotePipeline("http://worker", "tok", fake)
+    state = CallState(situation(Domain.WELFARE_CHECK), 0, 0, 2, ())
+    sent = {}
+
+    def worker(path, body=None):
+        sent.update(body)
+        info = sf.info(io.BytesIO(base64.b64decode(body["audio_b64"])))
+        assert info.format == "FLAC" and info.samplerate == 16000
+        analysis = fake.analyze(b"", Domain.WELFARE_CHECK, "q", ("emotion",))
+        plan = {"action": "Proceed", "text": "Next?", "step": 1}
+        return {"analysis": analysis, "plan": plan, "audio_b64": None}
+
+    monkeypatch.setattr(remote, "_call", worker)
+    outcome = remote.turn(wav_bytes(), Domain.WELFARE_CHECK, "q", ("emotion",), state, None)
+    assert outcome["analysis"]["served_by"] == "remote" and outcome["plan"]["step"] == 1
+    assert sent["situation"] == "weekly-check-in" and sent["max_clarify"] == 2
+
+    def down(path, body=None):
+        raise OSError("worker down")
+
+    monkeypatch.setattr(remote, "_call", down)
+    writer = AgentWriter(api_key="")
+    outcome = remote.turn(wav_bytes(), Domain.WELFARE_CHECK, "q", ("emotion",), state, writer)
+    assert outcome["analysis"]["served_by"] == "local-fallback"
+    assert outcome["plan"]["action"] == "Proceed"
+
+
+def test_llm_has_a_hard_deadline(monkeypatch):
+    writer = AgentWriter(api_key="key", timeout_s=0.2)
+
+    def slow(system, prompt):
+        time.sleep(1.5)
+        return "Too late. What next?"
+
+    monkeypatch.setattr(writer, "_generate", slow)
+    start = time.perf_counter()
+    reply = writer.reply(Domain.WELFARE_CHECK, Action.CLARIFY, HISTORY, FEAR)
+    assert time.perf_counter() - start < 1.0
+    assert reply.source == "template" and writer.last_error.startswith("TimeoutError")
+
+
+def test_speech_is_compressed_and_labelled():
+    from services.agent.speech import audio_mime, encode_speech
+
+    tone = (np.sin(np.linspace(0, 2000, 24000 * 3)) * 0.2).astype(np.float32)
+    mp3 = encode_speech(tone)
+    buffer = io.BytesIO()
+    sf.write(buffer, tone, 24000, format="WAV", subtype="PCM_16")
+    assert len(mp3) < len(buffer.getvalue()) / 4
+    assert audio_mime(mp3) == "audio/mpeg" and audio_mime(buffer.getvalue()) == "audio/wav"
+    assert audio_mime(None) is None
+
+
+def test_upload_audio_is_lossless_16k_flac():
+    from services.perception.audio import compact_for_upload, load_audio
+
+    signal = (np.random.default_rng(0).standard_normal(48000) * 0.1).astype(np.float32)
+    buffer = io.BytesIO()
+    sf.write(buffer, signal, 16000, format="WAV", subtype="PCM_16")
+    wav = buffer.getvalue()
+    flac = compact_for_upload(wav)
+    assert sf.info(io.BytesIO(flac)).format == "FLAC"
+    assert np.array_equal(load_audio(io.BytesIO(flac)), load_audio(io.BytesIO(wav)))
+
+
+def test_llm_request_asks_for_minimal_thinking(monkeypatch):
+    import urllib.request
+
+    sent = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps(
+                {"candidates": [{"content": {"parts": [{"text": "Who asked you to pay?"}]}}]}
+            ).encode()
+
+    def fake_urlopen(request, timeout):
+        sent.update(json.loads(request.data))
+        return Response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    reply = AgentWriter(api_key="key").reply(
+        Domain.SUSPICIOUS_TRANSACTION, Action.CLARIFY, HISTORY, FEAR
+    )
+    assert reply == Reply("Who asked you to pay?", "llm")
+    assert sent["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "minimal"}
+    AgentWriter(api_key="key", thinking_level=None).reply(
+        Domain.SUSPICIOUS_TRANSACTION, Action.CLARIFY, HISTORY, FEAR
+    )
+    assert "thinkingConfig" not in sent["generationConfig"]
+
+
+def test_worker_connection_is_kept_open_and_reopened(monkeypatch):
+    import http.server
+    import threading
+
+    from services.api.pipeline import KeepAlive
+
+    seen = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"  # keep-alive
+
+        def do_GET(self):
+            seen.append(self.client_address[1])  # client port: same port = same connection
+            status = 503 if self.path.endswith("/down") else 200
+            body = b'{"ok": true}'
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        conn = KeepAlive(f"http://127.0.0.1:{server.server_port}/base", 5)
+        assert conn.request("GET", "/a", None, {}) == b'{"ok": true}'
+        conn.request("GET", "/b", None, {})
+        assert seen[0] == seen[1]  # one connection for both requests
+        conn._conn.sock.close()  # the worker side dropped the connection
+        assert conn.request("GET", "/c", None, {}) == b'{"ok": true}'  # reopened and retried
+        with pytest.raises(OSError, match="HTTP 503"):
+            conn.request("GET", "/down", None, {})
+    finally:
+        server.shutdown()

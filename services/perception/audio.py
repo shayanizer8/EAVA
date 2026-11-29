@@ -1,5 +1,6 @@
 """Audio loading and simple quality measurements. Project audio is 16 kHz mono float32."""
 
+import io
 from pathlib import Path
 from typing import BinaryIO
 
@@ -21,6 +22,14 @@ def load_audio(path: str | Path | BinaryIO) -> np.ndarray:
     if rate != SAMPLE_RATE:
         mono = librosa.resample(mono, orig_sr=rate, target_sr=SAMPLE_RATE)
     return np.ascontiguousarray(mono, dtype=np.float32)
+
+
+def compact_for_upload(data: bytes) -> bytes:
+    """Any supported audio file as 16 kHz mono FLAC: what the models use, losslessly, in a
+    fraction of a browser recording's size (often 48 kHz WAV)."""
+    buffer = io.BytesIO()
+    sf.write(buffer, load_audio(io.BytesIO(data)), SAMPLE_RATE, format="FLAC", subtype="PCM_16")
+    return buffer.getvalue()
 
 
 def save_audio(path: str | Path, audio: np.ndarray) -> None:
