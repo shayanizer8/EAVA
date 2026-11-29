@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 from services.agent.engine import EngineSettings
 from services.agent.replies import AgentWriter, Turn, last_question
-from services.agent.script import goal
+from services.agent.script import CONTEXTS, situation
 from services.api import auth
 from services.api.db import Database, now
 from services.api.demo import DemoData
@@ -59,6 +59,7 @@ SECRET = auth.load_secret()
 WRITER = AgentWriter(
     os.environ.get("GEMINI_API_KEY", ""), CONFIG["replies"]["model"], CONFIG["replies"]["timeout_s"]
 )
+MAX_CLARIFY = int(CONFIG["calls"].get("max_clarify", 2))
 DEMO = DemoData(
     Path(CONFIG["demo"]["manifest"]),
     Path(CONFIG["demo"]["audio_results"]),
@@ -145,22 +146,49 @@ def me(email: Researcher) -> dict:
 class StartCall(BaseModel):
     domain: Domain
     consent: bool = True
+    # A situation id from /api/situations, "random", or None for the domain's default.
+    situation: str | None = None
+
+
+def _situation_view(item) -> dict:
+    return {
+        "id": item.id,
+        "title": item.title,
+        "summary": item.summary,
+        "caller_role": item.caller_role,
+        "try_lines": [{"hint": hint, "line": line} for hint, line in item.try_lines],
+    }
+
+
+@app.get("/api/situations")
+def situations() -> dict:
+    """The call situations per domain, with the caller card for whoever plays the caller."""
+    return {
+        domain.value: [_situation_view(item) for item in context.situations]
+        for domain, context in CONTEXTS.items()
+    }
 
 
 @app.post("/api/calls")
 def start_call(body: StartCall) -> dict:
-    opening = WRITER.opening(body.domain, goal(body.domain, 0))
+    try:
+        chosen = situation(body.domain, body.situation)
+    except KeyError as error:
+        raise HTTPException(422, str(error)) from error
+    opening = WRITER.opening(body.domain, chosen)
     session = DB.create_session(
         body.domain.value,
         body.consent,
         CONFIG_VERSION,
         PIPELINE.name,
         last_question(opening.text),
+        situation=chosen.id,
     )
     DB.add_turn(session["id"], "agent", 0, opening.text, reply_source=opening.source)
     return {
         "session_id": session["id"],
         "code": f"S-{session['number']:04d}",
+        "situation": _situation_view(chosen),
         "agent_text": opening.text,
         "agent_audio_b64": _speech(opening.text),
     }
@@ -184,7 +212,12 @@ def caller_turn(session_id: str, audio: Annotated[UploadFile, File()]) -> dict:
         return {"status": "no_speech"}  # nothing recognizable: keep listening
 
     decision = result["decisions"]["emotion"]
-    action = Action(decision["action"])
+    policy_action = Action(decision["action"])
+    # Guardrail: the policy sees one question and answer at a time, so it cannot tell it is
+    # repeating itself. After max_clarify Clarify turns on the same question, hand off.
+    clarify_count = session["clarify_count"] + 1 if policy_action == Action.CLARIFY else 0
+    guardrail = policy_action == Action.CLARIFY and clarify_count > MAX_CLARIFY
+    action = Action.ESCALATE if guardrail else policy_action
     caller_turn_id = DB.add_turn(
         session_id,
         "caller",
@@ -192,7 +225,11 @@ def caller_turn(session_id: str, audio: Annotated[UploadFile, File()]) -> dict:
         result["transcript"],
         action=action.value,
         baseline_action=result["decisions"].get("baseline", {}).get("action"),
-        decision={"agents": result["decisions"], "served_by": result.get("served_by", "local")},
+        decision={
+            "agents": result["decisions"],
+            "served_by": result.get("served_by", "local"),
+            **({"guardrail": "clarify_limit"} if guardrail else {}),
+        },
         emotion=result["emotion"],
         top_tone=result["top_tone"],
         ser_confidence=result["ser_confidence"],
@@ -204,8 +241,10 @@ def caller_turn(session_id: str, audio: Annotated[UploadFile, File()]) -> dict:
 
     # The LLM words the reply; the decision and the interview's progress are fixed here.
     step, escalated = session["step"], bool(session["escalated"])
-    current = goal(domain, step)
-    upcoming = goal(domain, step + 1) if action == Action.PROCEED else None
+    chosen = situation(domain, session["situation"])
+    goals = chosen.goals
+    current = goals[step] if step < len(goals) else None
+    upcoming = goals[step + 1] if action == Action.PROCEED and step + 1 < len(goals) else None
     if action == Action.PROCEED:
         step += 1
     done = action == Action.ESCALATE or (action == Action.PROCEED and upcoming is None)
@@ -217,6 +256,7 @@ def caller_turn(session_id: str, audio: Annotated[UploadFile, File()]) -> dict:
         current=current,
         upcoming=upcoming,
         final=done and action == Action.PROCEED,
+        situation=chosen,
     )
     text, question = reply.text, last_question(reply.text)
     if action == Action.ESCALATE:
@@ -224,7 +264,7 @@ def caller_turn(session_id: str, audio: Annotated[UploadFile, File()]) -> dict:
         DB.add_escalation(
             session_id,
             caller_turn_id,
-            _escalation_reason(result),
+            _escalation_reason(result, guardrail),
             _urgency(result),
             {
                 "transcript": result["transcript"],
@@ -232,7 +272,13 @@ def caller_turn(session_id: str, audio: Annotated[UploadFile, File()]) -> dict:
                 "action_probs": decision["probs"],
             },
         )
-    DB.update_session(session_id, step=step, last_question=question, escalated=int(escalated))
+    DB.update_session(
+        session_id,
+        step=step,
+        last_question=question,
+        escalated=int(escalated),
+        clarify_count=0 if guardrail else clarify_count,
+    )
     DB.add_turn(
         session_id,
         "agent",
@@ -248,6 +294,11 @@ def caller_turn(session_id: str, audio: Annotated[UploadFile, File()]) -> dict:
         "top_tone": result["top_tone"],
         "degraded": result["degraded"],
         "action": action.value,
+        # Evidence for the live panel: both agents' decisions on this same input.
+        "decisions": result["decisions"],
+        "policy_action": policy_action.value,
+        "guardrail": "clarify_limit" if guardrail else None,
+        "ser_confidence": result["ser_confidence"],
         "escalated": escalated,
         "done": done,
         "agent_text": text,
@@ -271,7 +322,12 @@ def end_call(session_id: str) -> dict:
     }
 
 
-def _escalation_reason(result: dict) -> str:
+def _escalation_reason(result: dict, guardrail: bool = False) -> str:
+    if guardrail:
+        return (
+            f"Guardrail: the policy chose Clarify {MAX_CLARIFY + 1} times in a row on the same "
+            "question, so the call was handed to a person."
+        )
     emotion = result["emotion"]
     if emotion is None:
         return "Escalated on the transcript alone (voice emotion unavailable)."
@@ -307,6 +363,7 @@ def _summaries() -> list[dict]:
                 "id": session["id"],
                 "code": f"S-{session['number']:04d}",
                 "domain": session["domain"],
+                "situation": _situation_title(session),
                 "started_at": session["started_at"],
                 "status": session["status"],
                 "duration_s": _duration_s(session),
@@ -318,6 +375,13 @@ def _summaries() -> list[dict]:
             }
         )
     return summaries
+
+
+def _situation_title(session: dict) -> str | None:
+    try:
+        return situation(Domain(session["domain"]), session.get("situation")).title
+    except (KeyError, ValueError):
+        return None
 
 
 @app.get("/api/sessions")
@@ -384,9 +448,7 @@ def run_clip(clip_id: str, _: Researcher) -> dict:
     for decision in result["decisions"].values():
         # A single exchange from the test set: its own question, not the live-call situation.
         history = [Turn("agent", clip.agent_prompt), Turn("caller", result["transcript"])]
-        reply = WRITER.reply(
-            domain, Action(decision["action"]), history, result["emotion"], facts=False
-        )
+        reply = WRITER.reply(domain, Action(decision["action"]), history, result["emotion"])
         decision["reply"], decision["reply_source"] = reply.text, reply.source
     return result
 

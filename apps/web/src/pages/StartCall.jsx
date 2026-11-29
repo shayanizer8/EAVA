@@ -1,14 +1,27 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api.js";
 import { requestMicrophone } from "../lib/voice.js";
 import { MicIcon, SpinnerIcon } from "../components/Icons.jsx";
+import { CallerCard } from "../components/CallPanels.jsx";
 import { DOMAIN_LABEL } from "../lib/format.js";
+
+const RANDOM = "random";
 
 export default function StartCall() {
   const navigate = useNavigate();
   const [domain, setDomain] = useState("SuspiciousTransaction");
+  const [situations, setSituations] = useState(null); // { domain: [situation, ...] }
+  const [picked, setPicked] = useState({}); // domain -> situation id or "random"
   const [status, setStatus] = useState(null); // null | "starting" | "mic" | "connect"
+
+  useEffect(() => {
+    api("/situations").then(setSituations).catch(() => setSituations({}));
+  }, []);
+
+  const options = situations?.[domain] || [];
+  const choice = picked[domain] ?? options[0]?.id ?? null;
+  const selected = options.find((s) => s.id === choice);
 
   const start = async () => {
     setStatus("starting");
@@ -20,7 +33,10 @@ export default function StartCall() {
       return;
     }
     try {
-      const call = await api("/calls", { method: "POST", body: { domain, consent: true } });
+      const call = await api("/calls", {
+        method: "POST",
+        body: { domain, consent: true, situation: choice },
+      });
       sessionStorage.setItem("eava_call", JSON.stringify({ ...call, domain, startedAt: Date.now() }));
       navigate("/call");
     } catch {
@@ -31,14 +47,14 @@ export default function StartCall() {
   return (
     <div className="call-screen">
       <header className="call-header"><span className="brand">Emotion-Aware Voice Agent</span></header>
-      <main className="call-center">
-        <div className="orb">
+      <main className="call-center start">
+        <div className="orb small">
           <span className="ring r3" /><span className="ring r2" /><span className="sphere" />
         </div>
         <h1 className="call-title">Talk to the voice agent</h1>
-        <p className="call-sub">Allow microphone access to begin.</p>
+        <p className="call-sub">Choose a call, read your role, then allow microphone access.</p>
 
-        <div className="segmented" role="radiogroup" aria-label="Call scenario">
+        <div className="segmented" role="radiogroup" aria-label="Call domain">
           {Object.entries(DOMAIN_LABEL).map(([value, label]) => (
             <button
               key={value}
@@ -51,6 +67,34 @@ export default function StartCall() {
             </button>
           ))}
         </div>
+
+        {options.length > 0 && (
+          <div className="situation-list" role="radiogroup" aria-label="Call situation">
+            {options.map((item) => (
+              <button
+                key={item.id}
+                role="radio"
+                aria-checked={choice === item.id}
+                className={`situation ${choice === item.id ? "on" : ""}`}
+                onClick={() => setPicked({ ...picked, [domain]: item.id })}
+              >
+                <strong>{item.title}</strong>
+                <span>{item.summary}</span>
+              </button>
+            ))}
+            <button
+              role="radio"
+              aria-checked={choice === RANDOM}
+              className={`situation ${choice === RANDOM ? "on" : ""}`}
+              onClick={() => setPicked({ ...picked, [domain]: RANDOM })}
+            >
+              <strong>Surprise me</strong>
+              <span>A random situation; your role appears when the call starts.</span>
+            </button>
+          </div>
+        )}
+
+        {selected && <CallerCard situation={selected} />}
 
         <button className="btn-primary start-btn" onClick={start} disabled={status === "starting"}>
           {status === "starting" ? <SpinnerIcon size={20} /> : <MicIcon size={20} />}

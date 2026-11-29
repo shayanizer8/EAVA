@@ -31,7 +31,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     pipeline TEXT NOT NULL,
     step INTEGER NOT NULL DEFAULT 0,
     last_question TEXT NOT NULL,
-    escalated INTEGER NOT NULL DEFAULT 0
+    escalated INTEGER NOT NULL DEFAULT 0,
+    situation TEXT,
+    clarify_count INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS turns (
     id TEXT PRIMARY KEY,
@@ -67,6 +69,14 @@ CREATE INDEX IF NOT EXISTS turns_by_session ON turns(session_id, turn_index);
 
 JSON_COLUMNS = ("decision", "emotion", "latency", "context")
 
+# Columns added after the first release, applied to existing database files on startup.
+MIGRATIONS = {
+    "sessions": {
+        "situation": "TEXT",
+        "clarify_count": "INTEGER NOT NULL DEFAULT 0",
+    },
+}
+
 
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
@@ -83,6 +93,11 @@ class Database:
         self._lock = threading.Lock()
         with self._connect() as db:
             db.executescript(SCHEMA)
+            for table, columns in MIGRATIONS.items():
+                present = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+                for name, kind in columns.items():
+                    if name not in present:
+                        db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, check_same_thread=False)
@@ -111,14 +126,21 @@ class Database:
 
     # Sessions
     def create_session(
-        self, domain: str, consent: bool, config_version: str, pipeline: str, question: str
+        self,
+        domain: str,
+        consent: bool,
+        config_version: str,
+        pipeline: str,
+        question: str,
+        situation: str | None = None,
     ) -> dict:
         with self._lock, self._connect() as db:
             number = db.execute("SELECT COALESCE(MAX(number), 0) + 1 FROM sessions").fetchone()[0]
             session_id = new_id()
             db.execute(
                 "INSERT INTO sessions (id, number, domain, session_type, started_at, status, "
-                "consent, config_version, pipeline, last_question) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                "consent, config_version, pipeline, last_question, situation) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     session_id,
                     number,
@@ -130,6 +152,7 @@ class Database:
                     config_version,
                     pipeline,
                     question,
+                    situation,
                 ),
             )
         return self.session(session_id)

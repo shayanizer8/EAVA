@@ -157,8 +157,11 @@ python scripts/create_researcher.py you@example.com     # asks for a password
 python -m uvicorn services.api.app:app --port 8000      # open http://127.0.0.1:8000
 ```
 
-A call is a short guided interview per domain, because the policy was trained on one agent
-question and the caller's answer. The browser detects the end of each sentence and uploads
+A call is a short guided interview, because the policy was trained on one agent question
+and the caller's answer. Each domain has three situations (`services/agent/script.py`), for
+example a held transfer, savings moved during a phone call, or a prize fee; each has its own
+facts, three goals, and a caller card telling whoever plays the caller who they are and
+what to try saying. The Start Call screen picks one, or a random one. The browser detects the end of each sentence and uploads
 it; the server runs Whisper and SER in parallel, then both policies (the emotion-aware one
 acts, the baseline is only logged). The response LLM (`services/agent/replies.py`, a
 Gemini text model) then words the agent's whole turn. It receives the domain context
@@ -170,6 +173,12 @@ Escalate asks none, no credential requests); otherwise fixed fallback wording is
 Kokoro-82M speaks the reply (the browser's voice if Kokoro is missing). The policy sees
 the agent's actual question, without greetings or acknowledgements.
 
+The policy sees one question and answer at a time, so it cannot tell when it keeps asking
+for clarification. A guardrail (`calls.max_clarify`, default 2) turns a third Clarify on
+the same question into Escalate; the session record keeps the policy's own decision. During
+a call, "Show decisions" opens a panel with each answer's transcript, voice reading, and both
+agents' decisions on the same input, and says when the voice changed the decision.
+
 Where the models run is set in `configs/app.yaml`:
 
 - `pipeline.mode: local` runs them in the API process. On a CPU laptop a turn takes
@@ -180,5 +189,5 @@ Where the models run is set in `configs/app.yaml`:
   `.env`. If the worker is unreachable, the turn runs locally instead.
 
 The Demo and Results screen shows each stored test pair's clips, the decisions recorded
-in the official GPU evaluation (`runs/audio_eval`), and can rerun a clip live through the
+in the audio evaluation of the models in use (`demo.audio_results`), and can rerun a clip live through the
 full pipeline. Results export as CSV or JSON.

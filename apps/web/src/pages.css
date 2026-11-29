@@ -303,3 +303,75 @@
   .two-col, .sessions-layout, .detail-grid, .detail-grid.two { grid-template-columns: 1fr; }
   .filters { grid-template-columns: 1fr; }
 }
+
+/* ---------- Situations, caller card, live evidence ---------- */
+.call-center.start { justify-content: flex-start; padding-top: 28px; }
+.orb.small { width: min(200px, 24vh, 50vw); }
+.orb.small + .call-title { margin-top: 18px; }
+
+.situation-list {
+  width: min(760px, 100%); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px; margin-bottom: 16px;
+}
+.situation {
+  display: grid; gap: 4px; text-align: left; padding: 14px 16px; border-radius: 12px;
+  border: 1px solid var(--border); background: var(--surface);
+}
+.situation strong { font-weight: 600; font-size: 15px; }
+.situation span { color: var(--muted); font-size: 13px; }
+.situation:hover { border-color: var(--border-strong); }
+.situation.on { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+
+.caller-card {
+  width: min(760px, 100%); text-align: left; background: var(--surface-2);
+  border-radius: 12px; padding: 16px 18px; margin-bottom: 24px;
+}
+.caller-card .caller-role { margin: 6px 0 12px; font-size: 15px; }
+.caller-card.compact { width: 100%; margin: 0; }
+.caller-card.compact .caller-role { font-size: 14px; }
+.try-lines { display: grid; gap: 8px; }
+.try-line { display: grid; gap: 2px; }
+.try-line q { font-size: 15px; }
+.caller-card.compact .try-line q { font-size: 14px; }
+
+.header-right { display: inline-flex; align-items: center; gap: 18px; }
+.evidence-toggle {
+  border: 1px solid var(--border); background: var(--surface); border-radius: 999px;
+  padding: 7px 14px; font-size: 13px; color: var(--muted);
+}
+.evidence-toggle.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+.call-body { flex: 1; display: flex; min-height: 0; }
+.call-body > .call-center { flex: 1; }
+.call-aside {
+  width: 400px; flex: none; display: grid; align-content: start; gap: 14px;
+  padding: 24px 28px 24px 0; overflow-y: auto;
+}
+.evidence { padding: 18px 20px; display: grid; gap: 14px; }
+.ev-head { display: flex; justify-content: space-between; align-items: baseline; }
+.ev-wait { margin: 0; font-size: 14px; }
+.ev-said { display: grid; gap: 4px; }
+.ev-said q { font-size: 15px; }
+.ev-decisions { display: grid; gap: 8px; }
+.ev-decision {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+}
+.ev-decision.acted { border-color: var(--ink); }
+.ev-who { font-weight: 600; font-size: 14px; }
+.ev-action { display: inline-flex; align-items: center; gap: 8px; }
+.ev-verdict { font-size: 14px; border-radius: 10px; padding: 10px 12px; background: var(--surface-2); }
+.ev-verdict.changed { background: var(--green-soft); color: var(--green); }
+.ev-verdict.hot { background: var(--red-soft); color: var(--red); }
+.ev-history { display: grid; gap: 6px; border-top: 1px solid var(--border); padding-top: 12px; }
+.ev-row { display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; font-size: 13px; align-items: baseline; }
+.ev-row-text { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 1100px) {
+  .call-body.with-aside { flex-direction: column; }
+  .call-aside { width: 100%; padding: 0 16px 24px; }
+}
+@media (max-width: 640px) {
+  .situation-list { grid-template-columns: 1fr; }
+  .header-right { gap: 10px; }
+}

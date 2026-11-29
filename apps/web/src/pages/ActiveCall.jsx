@@ -4,7 +4,13 @@ import { api } from "../lib/api.js";
 import { VoiceCapture, playReply, stopReply } from "../lib/voice.js";
 import Waveform from "../components/Waveform.jsx";
 import { MicIcon } from "../components/Icons.jsx";
+import { CallerCard, EvidencePanel } from "../components/CallPanels.jsx";
 import { clock } from "../lib/format.js";
+
+const EVIDENCE_KEY = "eava_show_evidence";
+function evidenceDefault() {
+  try { return localStorage.getItem(EVIDENCE_KEY) !== "off"; } catch { return true; }
+}
 
 const STEPS = [
   ["listening", "Listening"],
@@ -22,6 +28,8 @@ export default function ActiveCall() {
   const [agentLine, setAgentLine] = useState("");
   const [callerLine, setCallerLine] = useState("");
   const [error, setError] = useState("");
+  const [turns, setTurns] = useState([]); // evidence for each caller turn
+  const [showEvidence, setShowEvidence] = useState(evidenceDefault);
   const levelRef = useRef(0);
   const captureRef = useRef(null);
   const endedRef = useRef(false);
@@ -62,6 +70,14 @@ export default function ActiveCall() {
       const turn = await api(`/calls/${call.session_id}/turns`, { method: "POST", form });
       if (turn.status === "no_speech") { listen(); return; }
       setCallerLine(turn.transcript);
+      setTurns((previous) => [...previous, {
+        transcript: turn.transcript,
+        emotion: turn.emotion,
+        degraded: turn.degraded,
+        decisions: turn.decisions || { emotion: { action: turn.action } },
+        guardrail: turn.guardrail,
+        latency: turn.latency_ms,
+      }]);
       if (turn.escalated) setEscalated(true);
       await speak(turn.agent_text, turn.agent_audio_b64, turn.done);
     } catch (err) {
@@ -93,6 +109,12 @@ export default function ActiveCall() {
     else if (phase === "listening") captureRef.current?.resume();
   };
 
+  const toggleEvidence = () => {
+    const next = !showEvidence;
+    setShowEvidence(next);
+    try { localStorage.setItem(EVIDENCE_KEY, next ? "on" : "off"); } catch { /* not remembered */ }
+  };
+
   if (!call) return null;
   const active = escalated ? "escalated" : phase === "speaking" ? "speaking" : "listening";
   const caption = {
@@ -111,8 +133,18 @@ export default function ActiveCall() {
             <span key={key} className={active === key ? "on" : ""}>{i + 1}. {label}</span>
           ))}
         </div>
-        <span className="timer mono"><span className="rec-dot" />{clock(elapsed)}</span>
+        <div className="header-right">
+          <button
+            className={`evidence-toggle ${showEvidence ? "on" : ""}`}
+            onClick={toggleEvidence}
+            aria-pressed={showEvidence}
+          >
+            {showEvidence ? "Hide" : "Show"} decisions
+          </button>
+          <span className="timer mono"><span className="rec-dot" />{clock(elapsed)}</span>
+        </div>
       </header>
+      <div className={`call-body ${showEvidence ? "with-aside" : ""}`}>
       <main className="call-center active">
         <Waveform levelRef={levelRef} mode={phase === "thinking" ? "thinking" : muted ? "idle" : "listening"} />
         <div className="wave-caption mono">{caption}</div>
@@ -122,6 +154,13 @@ export default function ActiveCall() {
           {error && <p className="error-line">{error}</p>}
         </div>
       </main>
+      {showEvidence && (
+        <aside className="call-aside">
+          <CallerCard situation={call.situation} compact />
+          <EvidencePanel turns={turns} thinking={phase === "thinking"} />
+        </aside>
+      )}
+      </div>
       <footer className="call-controls">
         <button className={`round-btn ${muted ? "muted" : ""}`} onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"}>
           <MicIcon size={22} off={muted} />

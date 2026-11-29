@@ -110,7 +110,9 @@ export default function Sessions() {
                       <span className="session-code">{row.code}</span>
                       <ActionPill action={row.final_action} />
                     </div>
-                    <div className="session-item-sub">{DOMAIN_LABEL[row.domain]}</div>
+                    <div className="session-item-sub">
+                      {DOMAIN_LABEL[row.domain]}{row.situation ? ` · ${row.situation}` : ""}
+                    </div>
                     <div className="session-item-bottom muted">
                       <span>{dateLabel(row.started_at)}, {timeLabel(row.started_at)}</span>
                       <span>{row.caller_turns} {row.caller_turns === 1 ? "answer" : "answers"} · {clock(row.duration_s)}</span>
@@ -135,14 +137,16 @@ export default function Sessions() {
 
 function SessionDetail({ detail, onDelete }) {
   const caller = detail.turns.filter((t) => t.role === "caller");
-  const disagreements = caller.filter((t) => t.baseline_action && t.baseline_action !== t.action).length;
+  const disagreements = caller.filter((t) => t.baseline_action && t.baseline_action !== policyAction(t)).length;
   const escalated = detail.escalations.length > 0;
   return (
     <>
       <div className="card card-pad">
         <div className="detail-head">
           <div>
-            <div className="cell-label">{DOMAIN_LABEL[detail.domain]} call</div>
+            <div className="cell-label">
+              {DOMAIN_LABEL[detail.domain]} call{detail.situation ? ` · ${detail.situation}` : ""}
+            </div>
             <h2>Session {detail.code}</h2>
           </div>
           <span className="spacer" />
@@ -178,9 +182,16 @@ function SessionDetail({ detail, onDelete }) {
   );
 }
 
+// What the emotion-aware policy itself chose (a guardrail may have changed the action taken).
+function policyAction(turn) {
+  return turn.decision?.agents?.emotion?.action ?? turn.action;
+}
+
 function CallerTurn({ turn }) {
   const latency = turn.latency || {};
-  const differs = turn.baseline_action && turn.baseline_action !== turn.action;
+  const policy = policyAction(turn);
+  const guardrail = turn.decision?.guardrail === "clarify_limit";
+  const differs = turn.baseline_action && turn.baseline_action !== policy;
   return (
     <div className={`turn caller ${turn.action === "Escalate" ? "alert" : ""}`}>
       <div className="turn-meta">
@@ -198,6 +209,11 @@ function CallerTurn({ turn }) {
             <span className={`muted small ${differs ? "differs" : ""}`}>
               {differs ? `Baseline would have said ${turn.baseline_action}` : turn.baseline_action ? "Baseline agrees" : ""}
             </span>
+            {guardrail && (
+              <span className="muted small differs">
+                Policy chose {policy} a third time; the guardrail handed the call to a person.
+              </span>
+            )}
           </div>
         </div>
         <div className="chips timing">

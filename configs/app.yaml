@@ -19,6 +19,10 @@ calls:
   log_baseline: true
   # Least retention: caller audio is not stored, only its SHA-256 hash.
   store_caller_audio: false
+  # Guardrail: the policy sees one question and answer at a time and cannot tell it is
+  # repeating itself, so after this many Clarify turns on the same question the next Clarify
+  # becomes Escalate (a person takes over). A multi-turn policy is planned future work.
+  max_clarify: 2
 
 replies:
   # Gemini text model that phrases the reply for the chosen action (GEMINI_API_KEY in .env).

@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
-from services.agent.script import CONTEXTS, SAFETY_RULES, STYLE_RULES, TEMPLATES, Goal
+from services.agent.script import CONTEXTS, SAFETY_RULES, STYLE_RULES, TEMPLATES, Goal, Situation
 from shared.contracts import Action, Domain
 
 API = "https://generativelanguage.googleapis.com/v1beta"
@@ -77,15 +77,16 @@ class AgentWriter:
 
     # Public turns -----------------------------------------------------------------------
 
-    def opening(self, domain: Domain, first: Goal) -> Reply:
+    def opening(self, domain: Domain, situation: Situation) -> Reply:
         """The agent's first turn: greet, give the reason for the call, ask the first goal."""
+        first = situation.goals[0]
         task = (
             "This is the start of the call. Greet the caller, introduce yourself by name and "
             f"the reason for the call in one sentence, then ask about: {first.aim}. "
             "End with exactly one question."
         )
         fallback = f"{CONTEXTS[domain].greeting} {first.example}"
-        return self._turn(domain, [], None, None, task, fallback, expect_question=True, facts=True)
+        return self._turn(domain, [], None, None, task, fallback, True, situation)
 
     def reply(
         self,
@@ -96,13 +97,14 @@ class AgentWriter:
         current: Goal | None = None,
         upcoming: Goal | None = None,
         final: bool = False,
-        facts: bool = True,
+        situation: Situation | None = None,
     ) -> Reply:
         """The agent's turn after the policy decided `action` on the caller's last answer.
 
         current: the goal the caller was just asked about. upcoming: the next goal (Proceed
         moves on to it). final: no goals are left, so Proceed closes the call. Without
-        upcoming or final (the side-by-side demo), Proceed only acknowledges."""
+        upcoming or final (the side-by-side demo), Proceed only acknowledges. situation: the
+        live call's situation; None for a test-set clip, which has its own situation."""
         context = CONTEXTS[domain]
         templates = TEMPLATES[domain]
         topic = current.aim if current else "what the caller just said"
@@ -134,14 +136,16 @@ class AgentWriter:
                 "question and do not promise an outcome."
             )
             fallback, expect_question = templates[action], False
-        return self._turn(domain, history, action, emotion, task, fallback, expect_question, facts)
+        return self._turn(
+            domain, history, action, emotion, task, fallback, expect_question, situation
+        )
 
     # Internals --------------------------------------------------------------------------
 
-    def _turn(self, domain, history, action, emotion, task, fallback, expect_question, facts):
+    def _turn(self, domain, history, action, emotion, task, fallback, expect_question, situation):
         if not self.api_key:
             return Reply(fallback, "template")
-        system, prompt = build_prompt(domain, history, action, emotion, task, facts)
+        system, prompt = build_prompt(domain, history, action, emotion, task, situation)
         try:
             text = self._generate(system, prompt)
         except (urllib.error.URLError, TimeoutError, OSError, KeyError, ValueError) as error:
@@ -172,7 +176,7 @@ class AgentWriter:
         return " ".join(text.split()).strip().strip('"')
 
 
-def build_prompt(domain, history, action, emotion, task, facts=True) -> tuple[str, str]:
+def build_prompt(domain, history, action, emotion, task, situation=None) -> tuple[str, str]:
     """(system instruction, user prompt) for one agent turn."""
     context = CONTEXTS[domain]
     meanings = "\n".join(f"- {a.value}: {m}" for a, m in context.actions.items())
@@ -180,7 +184,7 @@ def build_prompt(domain, history, action, emotion, task, facts=True) -> tuple[st
         [
             f"You are {context.persona}, speaking with a caller on the phone.",
             f"Purpose of the call: {context.purpose}",
-            *([f"Situation: {context.facts}"] if facts else []),
+            *([f"Situation: {situation.facts}"] if situation else []),
             "A separate safety policy listens to each caller answer, including the tone of "
             "their voice, and decides one action. You never decide; you only say what the "
             "chosen action requires, in your own words. What the actions mean here:",

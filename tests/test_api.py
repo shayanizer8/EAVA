@@ -21,7 +21,7 @@ from services.agent.replies import (  # noqa: E402
     build_prompt,
     last_question,
 )
-from services.agent.script import CONTEXTS, TEMPLATES  # noqa: E402
+from services.agent.script import CONTEXTS, TEMPLATES, situation  # noqa: E402
 from services.api import auth  # noqa: E402
 from shared.contracts import Action, Domain  # noqa: E402
 
@@ -126,7 +126,7 @@ def test_login_rejects_bad_password_and_protects_research_routes(client):
 
 def test_call_proceed_moves_to_next_goal(client):
     call = client.post("/api/calls", json={"domain": "SuspiciousTransaction"}).json()
-    goals = CONTEXTS[Domain.SUSPICIOUS_TRANSACTION].goals
+    goals = situation(Domain.SUSPICIOUS_TRANSACTION).goals
     assert call["agent_text"].endswith(goals[0].example)  # fallback wording (no API key)
     reply = turn(client, call["session_id"]).json()
     assert reply["action"] == "Proceed" and not reply["escalated"] and not reply["done"]
@@ -162,7 +162,7 @@ def test_clarify_keeps_topic_and_escalate_hands_off_and_ends(client):
 def test_script_end_closes_and_end_call_records_duration(client):
     call = client.post("/api/calls", json={"domain": "WelfareCheck"}).json()
     context = CONTEXTS[Domain.WELFARE_CHECK]
-    replies = [turn(client, call["session_id"]).json() for _ in context.goals]
+    replies = [turn(client, call["session_id"]).json() for _ in context.situations[0].goals]
     assert replies[-1]["done"] and replies[-1]["agent_text"] == context.closing
     time.sleep(0.01)
     ended = client.post(f"/api/calls/{call['session_id']}/end").json()
@@ -251,13 +251,18 @@ def test_writer_falls_back_to_templates_without_a_key():
 
 def test_prompt_carries_context_history_voice_and_fixed_decision():
     system, prompt = build_prompt(
-        Domain.SUSPICIOUS_TRANSACTION, HISTORY, Action.CLARIFY, FEAR, "Ask one question."
+        Domain.SUSPICIOUS_TRANSACTION,
+        HISTORY,
+        Action.CLARIFY,
+        FEAR,
+        "Ask one question.",
+        situation(Domain.SUSPICIOUS_TRANSACTION),
     )
     assert "Sara" in system and "150,000" in system and "Never ask for a PIN" in system
     assert "You never decide" in system
     assert "Caller: Yes, a man on the phone told me to." in prompt
     assert "mostly fearful" in prompt and "Decision for this answer (final): CLARIFY" in prompt
-    demo_system, _ = build_prompt(Domain.SUSPICIOUS_TRANSACTION, HISTORY, None, None, "x", False)
+    demo_system, _ = build_prompt(Domain.SUSPICIOUS_TRANSACTION, HISTORY, None, None, "x")
     assert "150,000" not in demo_system  # test-set clips have their own situation
 
 
@@ -283,7 +288,7 @@ def test_llm_replies_are_validated_against_the_action(
 
 
 def test_proceed_asks_the_next_goal_and_failures_fall_back(monkeypatch):
-    goals = CONTEXTS[Domain.WELFARE_CHECK].goals
+    goals = situation(Domain.WELFARE_CHECK).goals
     writer = AgentWriter(api_key="key")
 
     def boom(system, prompt):
@@ -301,3 +306,93 @@ def test_last_question_is_what_the_policy_sees():
         == "Did you send it?"
     )
     assert last_question("No question here.") == "No question here."
+
+
+def test_situations_are_listed_with_caller_cards(client):
+    listed = client.get("/api/situations").json()  # caller side: no login needed
+    for domain in Domain:
+        options = listed[domain.value]
+        assert len(options) == len(CONTEXTS[domain].situations) >= 3
+        assert len({o["id"] for o in options}) == len(options)
+        assert all(o["caller_role"] and o["try_lines"] for o in options)
+
+
+def test_call_follows_the_chosen_situation(client):
+    chosen = situation(Domain.WELFARE_CHECK, "missed-medicine")
+    call = client.post(
+        "/api/calls", json={"domain": "WelfareCheck", "situation": "missed-medicine"}
+    ).json()
+    assert call["situation"]["id"] == "missed-medicine"
+    assert call["agent_text"].endswith(chosen.goals[0].example)
+    reply = turn(client, call["session_id"]).json()
+    assert reply["agent_text"].endswith(chosen.goals[1].example)
+    headers = login(client)
+    detail = client.get(f"/api/sessions/{call['session_id']}", headers=headers).json()
+    assert detail["situation"] == chosen.title
+
+
+def test_random_and_unknown_situations(client):
+    ids = {o.id for o in CONTEXTS[Domain.SUSPICIOUS_TRANSACTION].situations}
+    call = client.post(
+        "/api/calls", json={"domain": "SuspiciousTransaction", "situation": "random"}
+    ).json()
+    assert call["situation"]["id"] in ids
+    bad = client.post("/api/calls", json={"domain": "WelfareCheck", "situation": "nope"})
+    assert bad.status_code == 422
+
+
+def test_turn_returns_both_agents_decisions_for_the_evidence_panel(client):
+    call = client.post("/api/calls", json={"domain": "SuspiciousTransaction"}).json()
+    reply = turn(client, call["session_id"]).json()
+    assert set(reply["decisions"]) == {"emotion", "baseline"}
+    assert reply["decisions"]["emotion"]["probs"]["Escalate"] == 0.5
+    assert reply["policy_action"] == reply["action"] == "Proceed"
+    assert reply["guardrail"] is None and reply["top_tone"] == "Distress"
+
+
+def test_repeated_clarify_is_handed_to_a_person(client):
+    call = client.post("/api/calls", json={"domain": "WelfareCheck"}).json()
+    client.fake.next_action = "Clarify"
+    first, second = turn(client, call["session_id"]).json(), turn(client, call["session_id"]).json()
+    assert first["action"] == second["action"] == "Clarify" and not second["done"]
+    third = turn(client, call["session_id"]).json()
+    assert third["policy_action"] == "Clarify" and third["action"] == "Escalate"
+    assert third["guardrail"] == "clarify_limit" and third["done"] and third["escalated"]
+    headers = login(client)
+    detail = client.get(f"/api/sessions/{call['session_id']}", headers=headers).json()
+    caller = [t for t in detail["turns"] if t["role"] == "caller"][-1]
+    assert caller["decision"]["guardrail"] == "clarify_limit"
+    assert caller["decision"]["agents"]["emotion"]["action"] == "Clarify"  # policy kept as is
+    assert detail["escalations"][0]["reason"].startswith("Guardrail")
+
+
+def test_proceed_resets_the_clarify_count(client):
+    call = client.post("/api/calls", json={"domain": "WelfareCheck"}).json()
+    for action in ("Clarify", "Clarify", "Proceed", "Clarify", "Clarify"):
+        client.fake.next_action = action
+        reply = turn(client, call["session_id"]).json()
+        assert reply["action"] == action and reply["guardrail"] is None
+
+
+def test_old_database_files_gain_the_new_columns(tmp_path):
+    import sqlite3
+
+    from services.api.db import Database
+
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "CREATE TABLE sessions (id TEXT PRIMARY KEY, number INTEGER UNIQUE NOT NULL, "
+            "domain TEXT NOT NULL, session_type TEXT NOT NULL, started_at TEXT NOT NULL, "
+            "ended_at TEXT, status TEXT NOT NULL, consent INTEGER NOT NULL, "
+            "config_version TEXT NOT NULL, pipeline TEXT NOT NULL, step INTEGER NOT NULL "
+            "DEFAULT 0, last_question TEXT NOT NULL, escalated INTEGER NOT NULL DEFAULT 0)"
+        )
+        db.execute(
+            "INSERT INTO sessions (id, number, domain, session_type, started_at, status, "
+            "consent, config_version, pipeline, last_question) "
+            "VALUES ('a', 1, 'WelfareCheck', 'Call', '2026-11-01T00:00:00+00:00', "
+            "'Completed', 1, 'x', 'local', 'q')"
+        )
+    old = Database(path).session("a")
+    assert old["situation"] is None and old["clarify_count"] == 0
