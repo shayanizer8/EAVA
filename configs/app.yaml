@@ -3,7 +3,7 @@ pipeline:
   # local: models run inside the API process (CPU laptop or GPU machine).
   # remote: models run on a GPU worker (services/gpu), e.g. Modal; set EAVA_GPU_URL and
   # EAVA_GPU_TOKEN in .env. The app falls back to local if the remote worker is unreachable.
-  mode: local
+  mode: remote
   # Whisper size when running locally on a CPU (large-v3 takes ~20 s per turn on a laptop).
   local_asr_model: small.en
   perception_config: configs/perception.yaml

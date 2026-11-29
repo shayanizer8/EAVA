@@ -21,7 +21,9 @@ import yaml
 _PIPELINE = yaml.safe_load(open("configs/app.yaml", encoding="utf-8"))["pipeline"]
 EMOTION_RUN, BASELINE_RUN = _PIPELINE["emotion_run"], _PIPELINE["baseline_run"]
 
-GPU = os.environ.get("EAVA_MODAL_GPU", "L4")
+# GPU types in order of preference; Modal uses the first one with free capacity (an L4 alone
+# can queue for minutes when Modal is busy). Override with EAVA_MODAL_GPU, e.g. "T4".
+GPU = os.environ.get("EAVA_MODAL_GPU", "L4,A10G,T4").split(",")
 
 image = (
     # CUDA 12 runtime with cuDNN 9: what faster-whisper (CTranslate2) needs on the GPU.
