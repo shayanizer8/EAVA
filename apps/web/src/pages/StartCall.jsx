@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api.js";
 import { requestMicrophone } from "../lib/voice.js";
 import { MicIcon, SpinnerIcon } from "../components/Icons.jsx";
-import { CallerCard } from "../components/CallPanels.jsx";
+import { CallerCard, TeamLink } from "../components/CallPanels.jsx";
 import { DOMAIN_LABEL } from "../lib/format.js";
 
 const RANDOM = "random";
@@ -46,7 +46,10 @@ export default function StartCall() {
 
   return (
     <div className="call-screen">
-      <header className="call-header"><span className="brand">Emotion-Aware Voice Agent</span></header>
+      <header className="call-header">
+        <span className="brand">Emotion-Aware Voice Agent</span>
+        <TeamLink />
+      </header>
       <main className="call-center start">
         <div className="orb small">
           <span className="ring r3" /><span className="ring r2" /><span className="sphere" />

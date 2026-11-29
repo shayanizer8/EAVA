@@ -1,4 +1,6 @@
+import { Link } from "react-router-dom";
 import { ActionPill, VoiceReading } from "./bits.jsx";
+import { session } from "../lib/api.js";
 import { pct } from "../lib/format.js";
 
 // Who the person playing the caller is, and lines they can try.
@@ -129,4 +131,14 @@ function Verdict({ turn }) {
     );
   }
   return <div className="ev-verdict">Same decision with or without the voice.</div>;
+}
+
+// Header link from the caller screens to the research screens: sign in, or go straight there.
+export function TeamLink() {
+  const signedIn = Boolean(session.token());
+  return (
+    <Link className="team-link" to={signedIn ? "/demo" : "/login"}>
+      {signedIn ? "Research screens" : "Team sign in"}
+    </Link>
+  );
 }

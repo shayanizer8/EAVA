@@ -382,3 +382,8 @@
 .switch-label { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .run-proof { margin: 6px 0 0; }
 .situation-list.single { grid-template-columns: 1fr; }
+.team-link {
+  border: 1px solid var(--border); background: var(--surface); border-radius: 999px;
+  padding: 8px 16px; font-size: 14px; color: var(--text);
+}
+.team-link:hover { border-color: var(--border-strong); }
