@@ -52,11 +52,11 @@ export default function ActiveCall() {
     if (!mutedRef.current) captureRef.current?.resume();
   }, []);
 
-  const speak = useCallback(async (text, audio, done) => {
+  const speak = useCallback(async (text, audio, mime, done) => {
     captureRef.current?.pause();
     setPhase("speaking");
     setAgentLine(text);
-    await playReply(text, audio, (level) => (levelRef.current = level));
+    await playReply(text, audio, (level) => (levelRef.current = level), mime);
     if (done) endCall();
     else listen();
   }, [endCall, listen]);
@@ -79,7 +79,7 @@ export default function ActiveCall() {
         latency: turn.latency_ms,
       }]);
       if (turn.escalated) setEscalated(true);
-      await speak(turn.agent_text, turn.agent_audio_b64, turn.done);
+      await speak(turn.agent_text, turn.agent_audio_b64, turn.agent_audio_mime, turn.done);
     } catch (err) {
       setError(err.message || "Something went wrong. Please speak again.");
       listen();
@@ -94,7 +94,7 @@ export default function ActiveCall() {
     });
     captureRef.current = capture;
     capture.start()
-      .then(() => speak(call.agent_text, call.agent_audio_b64, false))
+      .then(() => speak(call.agent_text, call.agent_audio_b64, call.agent_audio_mime, false))
       .catch(() => setError("Microphone access is required to start a session."));
     const timer = setInterval(() => setElapsed((Date.now() - call.startedAt) / 1000), 500);
     return () => { clearInterval(timer); stopReply(); capture.stop(); };

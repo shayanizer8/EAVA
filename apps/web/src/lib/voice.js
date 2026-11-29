@@ -121,11 +121,11 @@ export function encodeWav(chunks, rate) {
 }
 
 // Play the agent's reply: the server's WAV if there is one, else the browser's own voice.
-export function playReply(text, audioB64, onLevel) {
+export function playReply(text, audioB64, onLevel, mime = "audio/wav") {
   return new Promise((resolve) => {
     if (audioB64) {
       const bytes = Uint8Array.from(atob(audioB64), (c) => c.charCodeAt(0));
-      const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+      const url = URL.createObjectURL(new Blob([bytes], { type: mime || "audio/wav" }));
       const audio = new Audio(url);
       let timer = setInterval(() => onLevel && onLevel(audio.paused ? 0 : 0.03 + Math.random() * 0.05), 80);
       const done = () => { clearInterval(timer); timer = null; URL.revokeObjectURL(url); onLevel && onLevel(0); resolve(); };
