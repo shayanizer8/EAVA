@@ -70,11 +70,15 @@ class DemoData:
         summary_path = self.audio_results / "summary.json"
         if summary_path.exists():
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            device = summary.get("device") or "unrecorded hardware"
             tables["real_audio"] = {
                 "title": f"Real audio ({summary['clips']} clips)",
                 "note": (
                     f"Gemini TTS test clips through Whisper {summary['models']['asr']} + SER."
                 ),
+                "examples": summary["clips"],
+                # Where the recorded decisions shown on the Demo screen were produced.
+                "recorded": {"device": device, "asr": summary["models"]["asr"]},
                 "rows": _rows(summary["baseline"], summary["emotion_aware"]),
                 "mcnemar": summary["mcnemar_emotion_vs_baseline"],
                 "latency": summary.get("turn_latency_ms"),
@@ -84,6 +88,7 @@ class DemoData:
             tables["text_test"] = {
                 "title": f"Text test set ({text['emotion_aware']['examples']} contexts)",
                 "note": "Held-out structured contexts with synthetic emotion scores.",
+                "examples": text["emotion_aware"]["examples"],
                 "rows": _rows(text["baseline"], text["emotion_aware"]),
                 "mcnemar": text["mcnemar_emotion_vs_baseline"],
                 "latency": None,

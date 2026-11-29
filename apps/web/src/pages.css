@@ -375,3 +375,9 @@
   .situation-list { grid-template-columns: 1fr; }
   .header-right { gap: 10px; }
 }
+
+/* ---------- Demo: recorded/live switch and live-run proof ---------- */
+.hint-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin: 10px 2px 0; }
+.hint-row .hint { margin: 0; }
+.switch-label { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.run-proof { margin: 6px 0 0; }

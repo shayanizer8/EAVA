@@ -615,3 +615,31 @@ def test_worker_connection_is_kept_open_and_reopened(monkeypatch):
             conn.request("GET", "/down", None, {})
     finally:
         server.shutdown()
+
+
+def test_results_say_where_the_recorded_audio_run_happened(client, tmp_path):
+    audio = tmp_path / "audio_eval"
+    audio.mkdir()
+    metrics = {
+        "examples": 4,
+        "accuracy": 0.75,
+        "macro_f1": 0.7,
+        "paired": {"rate": 0.5},
+        "per_class": {a: {"recall": 0.5} for a in ("Proceed", "Clarify", "Escalate")},
+    }
+    (audio / "summary.json").write_text(
+        json.dumps(
+            {
+                "clips": 4,
+                "device": "Laptop CPU",
+                "models": {"asr": "small.en"},
+                "emotion_aware": metrics,
+                "baseline": metrics,
+                "mcnemar_emotion_vs_baseline": {"p_value": 1.0},
+            }
+        ),
+        encoding="utf-8",
+    )
+    table = client.get("/api/results", headers=login(client)).json()["real_audio"]
+    assert table["recorded"] == {"device": "Laptop CPU", "asr": "small.en"}
+    assert table["examples"] == 4

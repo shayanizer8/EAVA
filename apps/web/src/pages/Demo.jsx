@@ -14,6 +14,24 @@ function isShowcase(pair) {
   return ok("emotion") && !ok("baseline");
 }
 
+// Where a live run happened, in words, e.g. "Modal GPU (NVIDIA L4)".
+function liveWhere(run) {
+  if (!run) return "this machine";
+  const device = run.device && run.device !== "cuda" ? run.device : null;
+  if (run.served_by === "remote") return `Modal GPU${device ? ` (${device})` : ""}`;
+  if (run.served_by === "local-fallback") return "this laptop (GPU worker unreachable)";
+  return device === "CPU" || !device ? "this laptop (CPU)" : `this machine (${device})`;
+}
+
+function clockTime(iso) {
+  return iso ? new Date(iso).toLocaleTimeString("en-GB") : "";
+}
+
+const RECORDED_KEY = "eava_show_recorded";
+function recordedDefault() {
+  try { return localStorage.getItem(RECORDED_KEY) !== "off"; } catch { return true; }
+}
+
 function short(text, n = 58) {
   return text.length > n ? `${text.slice(0, n - 1)}…` : text;
 }
@@ -25,13 +43,22 @@ export default function Demo() {
   const [pairId, setPairId] = useState("");
   const [live, setLive] = useState({}); // clip_id -> result | "running" | { error }
   const [error, setError] = useState("");
+  // Off: start blank and show only what is run live now (no recorded decisions or stars).
+  const [showRecorded, setShowRecorded] = useState(recordedDefault);
+  const toggleRecorded = () => {
+    const next = !showRecorded;
+    setShowRecorded(next);
+    try { localStorage.setItem(RECORDED_KEY, next ? "on" : "off"); } catch { /* not remembered */ }
+  };
+  const recorded = results?.real_audio?.recorded;
+  const star = (p) => showRecorded && isShowcase(p);
 
   useEffect(() => {
     Promise.all([api("/demo/scenarios"), api("/results")])
       .then(([list, res]) => {
         setScenarios(list);
         setResults(res);
-        const first = list.find(isShowcase) || list[0];
+        const first = (recordedDefault() && list.find(isShowcase)) || list[0];
         if (first) { setDomain(first.domain); setPairId(first.pair_id); }
       })
       .catch((err) => setError(err.message));
@@ -53,7 +80,7 @@ export default function Demo() {
   const switchDomain = (value) => {
     setDomain(value);
     const list = scenarios.filter((p) => p.domain === value);
-    setPairId((list.find(isShowcase) || list[0])?.pair_id || "");
+    setPairId(((showRecorded && list.find(isShowcase)) || list[0])?.pair_id || "");
   };
 
   const running = pair?.clips.some((c) => live[c.clip_id] === "running");
@@ -104,7 +131,7 @@ export default function Demo() {
                 onChange={(e) => choose(e.target.value)}>
                 {inDomain.map((p) => (
                   <option key={p.pair_id} value={p.pair_id}>
-                    {isShowcase(p) ? "★ " : ""}{p.pair_id} · Calm vs {p.other_tone} · “{short(p.transcript)}”
+                    {star(p) ? "★ " : ""}{p.pair_id} · Calm vs {p.other_tone} · “{short(p.transcript)}”
                   </option>
                 ))}
               </select>
@@ -114,7 +141,18 @@ export default function Demo() {
                 <button className="nav-btn" onClick={() => step(1)} aria-label="Next scenario"><ChevronIcon /></button>
               </div>
             </div>
-            <p className="hint">★ marks scenarios where the voice changes the right answer and only the emotion-aware agent follows it.</p>
+            <div className="hint-row">
+              <p className="hint">
+                {showRecorded
+                  ? "★ marks scenarios where, in the recorded evaluation, the emotion-aware agent got both voices right and the baseline missed at least one."
+                  : "Recorded results are hidden: decisions appear only when you run a scenario live."}
+              </p>
+              <label className="switch-label">
+                <button className={`toggle ${showRecorded ? "on" : ""}`} onClick={toggleRecorded}
+                  aria-pressed={showRecorded} aria-label="Show recorded results" />
+                Show recorded results
+              </label>
+            </div>
           </>
         )}
 
@@ -143,7 +181,11 @@ export default function Demo() {
               <div className="head-actions">
                 <span className={`source ${hasLive ? "live" : ""}`}>
                   <span className="source-dot" />
-                  {hasLive ? "Live run on this machine" : "Recorded GPU evaluation run"}
+                  {hasLive
+                    ? `Live run · ${liveWhere(live[pair.clips[0].clip_id]?.run)} · ${clockTime(live[pair.clips[0].clip_id]?.run?.ran_at)}`
+                    : showRecorded
+                      ? `Recorded evaluation · ${recorded?.device || "saved run"}${recorded?.asr ? ` · Whisper ${recorded.asr}` : ""}`
+                      : "Not run yet"}
                 </span>
                 <button className="btn-dark" onClick={runLive} disabled={running}>
                   {running ? <SpinnerIcon /> : <BoltIcon />}
@@ -160,9 +202,10 @@ export default function Demo() {
                 <span>Emotion-aware agent</span>
               </div>
               {pair.clips.map((clip) => (
-                <ClipRow key={clip.clip_id} clip={clip} data={live[clip.clip_id] ?? clip.stored} />
+                <ClipRow key={clip.clip_id} clip={clip}
+                  data={live[clip.clip_id] ?? (showRecorded ? clip.stored : null)} />
               ))}
-              <Takeaway pair={pair} live={live} />
+              <Takeaway pair={pair} live={live} showRecorded={showRecorded} />
             </div>
           </>
         )}
@@ -186,7 +229,8 @@ function ClipRow({ clip, data }) {
       <div className="cell voice-cell">
         <div className="cell-title">{tone} voice</div>
         <ClipPlayer clipId={clip.clip_id} />
-        {busy && <p className="muted small"><SpinnerIcon /> Listening to the clip…</p>}
+        {busy && <p className="muted small"><SpinnerIcon /> Running the full pipeline on this clip…</p>}
+        {!data && <p className="muted small">Not run yet. Press “Run live now”.</p>}
         {failed && <p className="error-line small">Demo run failed. {data.error}</p>}
         {ready && (
           <>
@@ -197,8 +241,20 @@ function ClipRow({ clip, data }) {
                 <span className="chip">ASR {ms(data.latency_ms.asr)}</span>
                 <span className="chip">SER {ms(data.latency_ms.ser)}</span>
                 <span className="chip">policy {ms(data.latency_ms.policy?.emotion)}</span>
-                <span className="chip strong">turn {ms(data.latency_ms.decision_total)}</span>
+                <span className="chip strong">decision {ms(data.latency_ms.decision_total)}</span>
+                {data.decisions?.emotion?.reply_ms != null && (
+                  <span className="chip">LLM reply {ms(data.decisions.emotion.reply_ms)}</span>
+                )}
+                {data.latency_ms.round_trip != null && (
+                  <span className="chip">to GPU and back {ms(data.latency_ms.round_trip)}</span>
+                )}
               </div>
+            )}
+            {data.run && (
+              <p className="muted small run-proof">
+                Ran live at {clockTime(data.run.ran_at)} on {liveWhere(data.run)}
+                {data.run.asr ? ` with Whisper ${data.run.asr}` : ""}.
+              </p>
             )}
           </>
         )}
@@ -237,7 +293,9 @@ function Decision({ label, decision, gold, busy, highlight }) {
       {decision.reply && (
         <div className="reply">
           <span className="reply-source">
-            {decision.reply_source === "llm" ? "Agent says · written by the LLM" : "Agent says · fallback wording"}
+            {decision.reply_source === "llm"
+              ? "Agent would say · written by the LLM just now"
+              : "Agent would say · fallback wording (LLM too slow)"}
           </span>
           “{decision.reply}”
         </div>
@@ -246,10 +304,10 @@ function Decision({ label, decision, gold, busy, highlight }) {
   );
 }
 
-function Takeaway({ pair, live }) {
+function Takeaway({ pair, live, showRecorded }) {
   const views = pair.clips.map((c) => {
     const d = live[c.clip_id];
-    return d && d !== "running" && !d.error ? d : c.stored;
+    return d && d !== "running" && !d.error ? d : showRecorded ? c.stored : null;
   });
   if (views.some((v) => !v)) return null;
   const score = (agent) => pair.clips.filter((c, i) => views[i].decisions[agent].action === c.gold).length;
@@ -285,6 +343,7 @@ function Results({ results }) {
   const row = (key) => current.rows.find((r) => r.key === key);
   const accuracy = row("accuracy"), paired = row("paired");
   const p = current.mcnemar.p_value;
+  const rec = current.recorded;
 
   const download = async (format) => {
     const response = await api(`/results/export?format=${format}`, { raw: true });
@@ -318,8 +377,8 @@ function Results({ results }) {
       </div>
       <p className="muted small section-note">
         {table === "real_audio"
-          ? "84 voice clips (42 scenarios, each in a calm and an emotional voice), run through the full pipeline on a GPU."
-          : "714 written test cases with simulated emotion scores and no audio, from the training stage."}
+          ? `${current.examples} voice clips (${current.examples / 2} scenarios, each in a calm and an emotional voice), run through the full pipeline${rec ? ` (Whisper ${rec.asr}, emotion model, both agents) on ${rec.device}` : ""}. Scored against the corrected labels.`
+          : `${current.examples} written test cases with simulated emotion scores and no audio (the held-out test split), scored against the corrected labels.`}
       </p>
 
       <div className="stats">
@@ -364,7 +423,7 @@ function Results({ results }) {
         </table>
         {current.latency && (
           <div className="results-foot muted">
-            Decision time per live turn on a GPU: {ms(current.latency.end_to_end.p50)} typical,{" "}
+            Decision time per turn on {rec?.device || "the evaluation hardware"}: {ms(current.latency.end_to_end.p50)} typical,{" "}
             {ms(current.latency.end_to_end.p95)} at the 95th percentile.
           </div>
         )}

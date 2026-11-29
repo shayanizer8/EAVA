@@ -66,6 +66,13 @@ def run_policy(run_dir: Path, contexts: list[FusionContext], turn_contexts=()):
     return decisions, latency, turn_ms
 
 
+def recorded_device() -> str:
+    """Where this evaluation ran, shown next to its results in the web app."""
+    import torch  # noqa: PLC0415
+
+    return torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=Path("data/audio_gemini/manifest.csv"))
@@ -151,6 +158,7 @@ def main() -> int:
     report = {
         "clips": len(clips),
         "models": {"asr": asr_model, "ser": ser_model, "label_map": label_map},
+        "device": recorded_device(),
         "emotion_aware": decision_metrics(emotion) | {"paired": paired_correctness(emotion)},
         "baseline": decision_metrics(baseline) | {"paired": paired_correctness(baseline)},
         "emotion_aware_oracle_transcript": decision_metrics(oracle_scored)

@@ -8,6 +8,7 @@ The built web app (apps/web/dist) is served from the same address when it exists
 import base64
 import hashlib
 import os
+import time
 from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -449,8 +450,19 @@ def run_clip(clip_id: str, _: Researcher) -> dict:
     for decision in result["decisions"].values():
         # A single exchange from the test set: its own question, not the live-call situation.
         history = [Turn("agent", clip.agent_prompt), Turn("caller", result["transcript"])]
+        started = time.perf_counter()
         reply = WRITER.reply(domain, Action(decision["action"]), history, result["emotion"])
         decision["reply"], decision["reply_source"] = reply.text, reply.source
+        decision["reply_ms"] = round((time.perf_counter() - started) * 1000)
+    # Proof that this ran now, and where: shown next to the live result.
+    where = PIPELINE if result.get("served_by") == "remote" else _local
+    info = where.status().get("info") or {}
+    result["run"] = {
+        "served_by": result.get("served_by", "local"),
+        "device": info.get("device_name") or info.get("device"),
+        "asr": info.get("asr"),
+        "ran_at": now(),
+    }
     return result
 
 

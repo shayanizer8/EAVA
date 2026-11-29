@@ -16,6 +16,15 @@ from shared.contracts import Domain
 AGENTS = ("emotion", "baseline")
 
 
+def device_name(device: str) -> str:
+    """A readable name for where the models run, e.g. "NVIDIA L4" or "CPU"."""
+    if device.startswith("cuda"):
+        import torch  # noqa: PLC0415 - already loaded by the policy
+
+        return torch.cuda.get_device_name(0)
+    return "CPU"
+
+
 @dataclass(frozen=True)
 class EngineSettings:
     perception_config: Path
@@ -38,6 +47,7 @@ class Engine:
     def info(self) -> dict:
         return {
             "device": self.device,
+            "device_name": device_name(self.device),
             "asr": self.perceiver.asr.model_name,
             "ser": self.perceiver.ser.model_name if self.perceiver.ser else None,
             "policy": self.policy.config.base_model,
