@@ -125,8 +125,8 @@ export default function ActiveCall() {
   }[phase];
 
   return (
-    <div className="call-screen">
-      <header className="call-header">
+    <div className={`call-screen in-call ${showEvidence ? "with-aside" : ""}`}>
+      <header className="call-header compact">
         <span className="brand">Emotion-Aware Voice Agent</span>
         <div className="stepper">
           {STEPS.map(([key, label], i) => (
@@ -144,29 +144,31 @@ export default function ActiveCall() {
           <span className="timer mono"><span className="rec-dot" />{clock(elapsed)}</span>
         </div>
       </header>
-      <div className={`call-body ${showEvidence ? "with-aside" : ""}`}>
-      <main className="call-center active">
-        <Waveform levelRef={levelRef} mode={phase === "thinking" ? "thinking" : muted ? "idle" : "listening"} />
-        <div className="wave-caption mono">{caption}</div>
-        <div className="captions">
-          {agentLine && <p><span className="who">Agent</span>{agentLine}</p>}
-          {callerLine && <p className="you"><span className="who">You</span>{callerLine}</p>}
-          {error && <p className="error-line">{error}</p>}
-        </div>
-      </main>
-      {showEvidence && (
-        <aside className="call-aside">
-          <CallerCard situation={call.situation} compact />
-          <EvidencePanel turns={turns} thinking={phase === "thinking"} />
-        </aside>
-      )}
+      <div className="call-body">
+        <main className="call-stage">
+          <div className="stage-center">
+            <Waveform levelRef={levelRef} mode={phase === "thinking" ? "thinking" : muted ? "idle" : "listening"} />
+            <div className="wave-caption">{caption}</div>
+            <div className="captions">
+              {agentLine && <p><span className="who">Agent</span>{agentLine}</p>}
+              {callerLine && <p className="you"><span className="who">You</span>{callerLine}</p>}
+              {error && <p className="error-line">{error}</p>}
+            </div>
+          </div>
+          <div className="call-controls">
+            <button className={`round-btn ${muted ? "muted" : ""}`} onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"}>
+              <MicIcon size={22} off={muted} />
+            </button>
+            <button className="btn-primary end-btn" onClick={endCall}><span className="rec-dot" />End call</button>
+          </div>
+          <CallerCard situation={call.situation} strip />
+        </main>
+        {showEvidence && (
+          <aside className="call-aside">
+            <EvidencePanel turns={turns} thinking={phase === "thinking"} />
+          </aside>
+        )}
       </div>
-      <footer className="call-controls">
-        <button className={`round-btn ${muted ? "muted" : ""}`} onClick={toggleMute} aria-label={muted ? "Unmute" : "Mute"}>
-          <MicIcon size={22} off={muted} />
-        </button>
-        <button className="btn-primary end-btn" onClick={endCall}><span className="rec-dot" />End call</button>
-      </footer>
     </div>
   );
 }

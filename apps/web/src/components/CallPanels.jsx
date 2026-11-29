@@ -4,10 +4,10 @@ import { session } from "../lib/api.js";
 import { pct } from "../lib/format.js";
 
 // Who the person playing the caller is, and lines they can try.
-export function CallerCard({ situation, compact = false }) {
+export function CallerCard({ situation, compact = false, strip = false }) {
   if (!situation) return null;
   return (
-    <section className={`caller-card ${compact ? "compact" : ""}`} aria-label="Your role">
+    <section className={`caller-card ${compact ? "compact" : ""} ${strip ? "strip" : ""}`} aria-label="Your role">
       <div className="label">Your role · {situation.title}</div>
       <p className="caller-role">{situation.caller_role}</p>
       <div className="try-lines">
@@ -45,7 +45,7 @@ function Decision({ who, note, decision, acted }) {
 // agent and the words-only baseline decided on that same input.
 export function EvidencePanel({ turns, thinking }) {
   const latest = turns[turns.length - 1];
-  const earlier = turns.slice(0, -1).reverse();
+  const earlier = turns.slice(0, -1).reverse().slice(0, 4); // the panel never scrolls
   return (
     <section className="evidence card" aria-label="How the agent decided" aria-live="polite">
       <div className="ev-head">

@@ -664,3 +664,12 @@ def test_start_screen_offers_only_the_configured_situations(client, monkeypatch)
         "/api/calls", json={"domain": "WelfareCheck", "situation": "after-discharge"}
     ).json()
     assert hidden["situation"]["id"] == "after-discharge"
+
+
+def test_a_call_that_finishes_is_closed_by_the_server(client):
+    call = client.post("/api/calls", json={"domain": "WelfareCheck"}).json()
+    client.fake.next_action = "Escalate"
+    assert turn(client, call["session_id"]).json()["done"]
+    detail = client.get(f"/api/sessions/{call['session_id']}", headers=login(client)).json()
+    assert detail["status"] == "Completed"  # even if the browser never reports the end
+    assert client.post(f"/api/calls/{call['session_id']}/end").json()["escalated"]

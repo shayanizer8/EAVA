@@ -5,7 +5,7 @@ const BARS = 41;
 const ENVELOPE = Array.from({ length: BARS }, (_, i) => 1 - Math.abs(i - (BARS - 1) / 2) / ((BARS - 1) / 2));
 
 // Animated bar waveform driven by a live level (0..~0.3 RMS) read from levelRef.
-export default function Waveform({ levelRef, mode = "listening", height = 260 }) {
+export default function Waveform({ levelRef, mode = "listening" }) {
   const barsRef = useRef([]);
   const smooth = useRef(0);
 
@@ -22,7 +22,7 @@ export default function Waveform({ levelRef, mode = "listening", height = 260 })
         if (mode === "thinking") amp = 0.18 + 0.12 * Math.sin(t * 3 + i * 0.35);
         else if (mode === "idle") amp = 0.08;
         else amp = 0.1 + smooth.current * (0.6 + 0.4 * Math.abs(Math.sin(t * 7 + i * 1.7)));
-        bar.style.transform = `scaleY(${Math.max(0.04, env * amp * 1.6)})`;
+        bar.style.transform = `scaleY(${Math.min(1, Math.max(0.04, env * amp * 1.6))})`;
       });
       frame = requestAnimationFrame(tick);
     };
@@ -31,12 +31,12 @@ export default function Waveform({ levelRef, mode = "listening", height = 260 })
   }, [levelRef, mode]);
 
   return (
-    <div className="waveform" style={{ height }} aria-hidden="true">
+    <div className="waveform" aria-hidden="true">
       {ENVELOPE.map((env, i) => (
         <span
           key={i}
           ref={(el) => (barsRef.current[i] = el)}
-          style={{ opacity: 0.3 + 0.7 * env, height }}
+          style={{ opacity: 0.3 + 0.7 * env }}
         />
       ))}
     </div>

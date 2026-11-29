@@ -302,6 +302,10 @@ def caller_turn(session_id: str, audio: Annotated[UploadFile, File()]) -> dict:
         action=action.value,
         reply_source=plan["reply_source"],
     )
+    if plan["done"]:
+        # The call ends with this reply (hand-off or closing); record it now rather than
+        # relying on the browser, which may be closed before it reports the end.
+        DB.update_session(session_id, status="Completed", ended_at=now())
     return {
         "status": "ok",
         "transcript": result["transcript"],

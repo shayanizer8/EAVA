@@ -7,6 +7,7 @@ import CallEnded from "./pages/CallEnded.jsx";
 import Login from "./pages/Login.jsx";
 import Demo from "./pages/Demo.jsx";
 import Sessions from "./pages/Sessions.jsx";
+import "@fontsource-variable/inter";
 import "./styles.css";
 import "./pages.css";
 
