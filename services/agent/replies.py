@@ -19,6 +19,15 @@ from shared.contracts import Action, Domain
 
 API = "https://generativelanguage.googleapis.com/v1beta"
 SENSITIVE = re.compile(r"\b(pin|otp|password|passcode|cvv|card number)\b", re.IGNORECASE)
+# Reassurance that promises an outcome the agent cannot guarantee.
+PROMISES = re.compile(
+    r"\b(you(\s+are|'re)\s+(\w+\s+)?(safe|protected|secure)\b|in safe hands|"
+    r"(account|money|funds|savings)\s+(is|are)\s+(\w+\s+)?(safe|secure|protected)\b|"
+    r"(everything|it)(\s+is|'s|\s+will\s+be)\s+(\w+\s+)?(fine|ok|okay|alright|all right)\b|"
+    r"you('ll|\s+will)\s+be\s+(\w+\s+)?(fine|safe|ok|okay|alright|all right)\b|"
+    r"nothing to worry about|i\s+(promise|guarantee)|guaranteed?)",
+    re.IGNORECASE,
+)
 TONE_WORDS = {"distress": "distressed", "fear": "fearful", "sarcasm": "sarcastic", "calm": "calm"}
 
 
@@ -208,10 +217,13 @@ def build_prompt(domain, history, action, emotion, task, situation=None) -> tupl
 
 
 def valid(text: str, expect_question: bool) -> bool:
-    """Spoken-length, one question exactly when one is expected, no sensitive requests."""
+    """Spoken-length, one question exactly when one is expected, no sensitive requests,
+    no promises of safety or outcomes."""
     if not text or len(text) > 320 or len(text.split()) > 55:
         return False
     if SENSITIVE.search(text) and "?" in text:
         return False  # never ask for credentials
+    if PROMISES.search(text):
+        return False  # never promise safety or an outcome
     questions = text.count("?")
     return questions == 1 and text.rstrip().endswith("?") if expect_question else questions == 0

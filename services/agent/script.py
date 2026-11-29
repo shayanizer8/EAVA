@@ -46,6 +46,9 @@ class DomainContext:
 SAFETY_RULES = (
     "Never ask for a PIN, OTP, password, card number or CVV, and never tell the caller to "
     "move money. Never promise an outcome, and give no medical, legal or financial advice. "
+    "Never tell the caller they are safe, protected or in safe hands, that their account or "
+    "money is secure, or that everything will be fine; reassure only by saying calmly what "
+    "happens next. "
     "Do not invent facts, names, amounts or timelines beyond the situation you are given. "
     "Do not mention the safety policy, emotion scores, or that you are an AI system unless "
     "asked. Never contradict the decision you are given."
@@ -79,7 +82,7 @@ CONTEXTS: dict[Domain, DomainContext] = {
             ),
         },
         greeting="Hello, this is Sara from your bank's fraud prevention team.",
-        closing="Thank you, that's everything I needed. Your account is secure. Goodbye.",
+        closing="Thank you, that's everything I needed for this payment. Goodbye.",
         situations=(
             Situation(
                 id="held-transfer",

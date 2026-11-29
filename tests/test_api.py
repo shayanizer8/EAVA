@@ -20,6 +20,7 @@ from services.agent.replies import (  # noqa: E402
     Turn,
     build_prompt,
     last_question,
+    valid,
 )
 from services.agent.script import CONTEXTS, TEMPLATES, situation  # noqa: E402
 from services.api import auth  # noqa: E402
@@ -396,3 +397,27 @@ def test_old_database_files_gain_the_new_columns(tmp_path):
         )
     old = Database(path).session("a")
     assert old["situation"] is None and old["clarify_count"] == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "allowed"),
+    [
+        ("I understand, and you are completely safe. Who asked you to pay?", False),
+        ("Please do not worry, you are in safe hands. I'm passing this to a specialist.", False),
+        ("Your account is secure now, and a specialist will call you.", False),
+        ("Everything will be fine. A colleague will follow up today.", False),
+        ("You'll be okay. Someone from our team will visit you today.", False),
+        ("I'm holding this payment and passing your case to a fraud specialist.", True),
+        ("Do you feel safe at home?", True),  # asking about safety is fine
+        ("Is someone there who keeps you safe overnight?", True),
+    ],
+)
+def test_replies_never_promise_safety_or_outcomes(text, allowed):
+    assert valid(text, text.endswith("?")) is allowed
+
+
+def test_fallback_wording_obeys_the_same_rules():
+    for domain, context in CONTEXTS.items():
+        assert valid(context.closing, False) and valid(context.greeting, False)
+        for action, text in TEMPLATES[domain].items():
+            assert valid(text, action == Action.CLARIFY), text
