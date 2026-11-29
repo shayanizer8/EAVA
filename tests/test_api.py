@@ -80,6 +80,7 @@ class FakePipeline:
 def client(tmp_path, monkeypatch):
     config = yaml.safe_load(open("configs/app.yaml", encoding="utf-8"))
     config["storage"]["database"] = str(tmp_path / "eava.db")
+    config["calls"].pop("situations_shown", None)  # tests see every situation by default
     config["demo"] = {
         "manifest": str(tmp_path / "none.csv"),
         "audio_results": str(tmp_path / "audio_eval"),
@@ -643,3 +644,23 @@ def test_results_say_where_the_recorded_audio_run_happened(client, tmp_path):
     table = client.get("/api/results", headers=login(client)).json()["real_audio"]
     assert table["recorded"] == {"device": "Laptop CPU", "asr": "small.en"}
     assert table["examples"] == 4
+
+
+def test_start_screen_offers_only_the_configured_situations(client, monkeypatch):
+    import services.api.app as module
+
+    shown = {"SuspiciousTransaction": ["bank-impersonation"], "WelfareCheck": ["weekly-check-in"]}
+    monkeypatch.setitem(module.CONFIG["calls"], "situations_shown", shown)
+    listed = client.get("/api/situations").json()
+    assert {d: [o["id"] for o in v] for d, v in listed.items()} == shown
+    call = client.post("/api/calls", json={"domain": "SuspiciousTransaction"}).json()
+    assert call["situation"]["id"] == "bank-impersonation"  # default is the shown one
+    random_call = client.post(
+        "/api/calls", json={"domain": "WelfareCheck", "situation": "random"}
+    ).json()
+    assert random_call["situation"]["id"] == "weekly-check-in"
+    # Hidden situations stay in the code and can still be started by id.
+    hidden = client.post(
+        "/api/calls", json={"domain": "WelfareCheck", "situation": "after-discharge"}
+    ).json()
+    assert hidden["situation"]["id"] == "after-discharge"

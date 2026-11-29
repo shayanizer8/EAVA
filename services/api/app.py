@@ -8,6 +8,7 @@ The built web app (apps/web/dist) is served from the same address when it exists
 import base64
 import hashlib
 import os
+import random
 import time
 from collections import Counter
 from contextlib import asynccontextmanager
@@ -172,21 +173,33 @@ def _situation_view(item) -> dict:
     }
 
 
+def _shown(domain: Domain) -> list:
+    """The situations offered for a domain (calls.situations_shown), in script order."""
+    wanted = (CONFIG["calls"].get("situations_shown") or {}).get(domain.value)
+    options = CONTEXTS[domain].situations
+    shown = [item for item in options if wanted is None or item.id in wanted]
+    return shown or list(options)
+
+
 @app.get("/api/situations")
 def situations() -> dict:
-    """The call situations per domain, with the caller card for whoever plays the caller."""
-    return {
-        domain.value: [_situation_view(item) for item in context.situations]
-        for domain, context in CONTEXTS.items()
-    }
+    """The situations offered on the Start Call screen, with the caller card for whoever
+    plays the caller."""
+    return {domain.value: [_situation_view(item) for item in _shown(domain)] for domain in CONTEXTS}
 
 
 @app.post("/api/calls")
 def start_call(body: StartCall) -> dict:
-    try:
-        chosen = situation(body.domain, body.situation)
-    except KeyError as error:
-        raise HTTPException(422, str(error)) from error
+    shown = _shown(body.domain)
+    if body.situation is None:
+        chosen = shown[0]
+    elif body.situation == "random":
+        chosen = random.choice(shown)
+    else:
+        try:
+            chosen = situation(body.domain, body.situation)
+        except KeyError as error:
+            raise HTTPException(422, str(error)) from error
     opening = WRITER.opening(body.domain, chosen)
     session = DB.create_session(
         body.domain.value,

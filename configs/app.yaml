@@ -23,6 +23,12 @@ calls:
   # repeating itself, so after this many Clarify turns on the same question the next Clarify
   # becomes Escalate (a person takes over). A multi-turn policy is planned future work.
   max_clarify: 2
+  # Situations offered on the Start Call screen, per domain (ids from
+  # services/agent/script.py, which keeps all of them). Omit a domain to offer all of its
+  # situations; with one shown, the "Surprise me" option is hidden.
+  situations_shown:
+    SuspiciousTransaction: [bank-impersonation]
+    WelfareCheck: [weekly-check-in]
 
 replies:
   # Gemini text model that phrases the reply for the chosen action (GEMINI_API_KEY in .env).

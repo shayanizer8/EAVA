@@ -381,3 +381,4 @@
 .hint-row .hint { margin: 0; }
 .switch-label { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .run-proof { margin: 6px 0 0; }
+.situation-list.single { grid-template-columns: 1fr; }

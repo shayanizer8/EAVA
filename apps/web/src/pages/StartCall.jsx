@@ -69,7 +69,7 @@ export default function StartCall() {
         </div>
 
         {options.length > 0 && (
-          <div className="situation-list" role="radiogroup" aria-label="Call situation">
+          <div className={`situation-list ${options.length === 1 ? "single" : ""}`} role="radiogroup" aria-label="Call situation">
             {options.map((item) => (
               <button
                 key={item.id}
@@ -82,7 +82,7 @@ export default function StartCall() {
                 <span>{item.summary}</span>
               </button>
             ))}
-            <button
+            {options.length > 1 && <button
               role="radio"
               aria-checked={choice === RANDOM}
               className={`situation ${choice === RANDOM ? "on" : ""}`}
@@ -90,7 +90,7 @@ export default function StartCall() {
             >
               <strong>Surprise me</strong>
               <span>A random situation; your role appears when the call starts.</span>
-            </button>
+            </button>}
           </div>
         )}
 
