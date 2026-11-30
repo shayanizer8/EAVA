@@ -571,3 +571,60 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-o
   .agent-voice span { animation: none; }
   .domain-thumb, .brief { transition: none; animation: none; }
 }
+
+/* ---------- Frosted matte surfaces (all screens) ---------- */
+/* Faint warm light behind the page, so frosted cards have something to soften. */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(70vw 60vh at 100% 0%, rgba(214, 211, 200, 0.55), transparent 70%),
+    radial-gradient(60vw 60vh at 0% 100%, rgba(220, 217, 207, 0.5), transparent 70%);
+}
+.card, .lobby-panel, .login-art {
+  background: var(--grain), rgba(240, 239, 234, 0.66);
+  background-blend-mode: soft-light, normal;
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  backdrop-filter: blur(22px) saturate(135%);
+  border: 1px solid rgba(214, 212, 204, 0.75);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 1px 1px rgba(15, 15, 15, 0.03),
+    0 22px 44px -34px rgba(15, 15, 15, 0.28);
+}
+.login-art { border: 0; border-right: 1px solid rgba(214, 212, 204, 0.75); box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.4); }
+.caller-card {
+  background: var(--grain), rgba(231, 230, 224, 0.62);
+  background-blend-mode: soft-light, normal;
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(18px) saturate(130%);
+  border: 1px solid rgba(214, 212, 204, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.menu.card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 16px 36px -18px rgba(15, 15, 15, 0.3); }
+
+/* ---------- One button shape: Start call / Start another call match End call ---------- */
+.lobby-action { justify-items: center; }
+.start-call {
+  height: 56px; width: auto; padding: 0 34px; border-radius: 999px;
+  font-size: 16px; font-weight: 600; gap: 10px;
+}
+
+/* ---------- Alignment: headers line up with the content column ---------- */
+.lobby-bar {
+  width: 100%;
+  padding-left: max(clamp(20px, 4vw, 56px), calc((100% - 1440px) / 2 + clamp(20px, 4vw, 56px)));
+  padding-right: max(clamp(20px, 4vw, 56px), calc((100% - 1440px) / 2 + clamp(20px, 4vw, 56px)));
+}
+@media (min-width: 901px) {
+  .topbar {
+    padding-left: max(60px, calc((100% - 1480px) / 2 + 60px));
+    padding-right: max(60px, calc((100% - 1480px) / 2 + 60px));
+  }
+}
+
+/* The sticky research header is frosted too, so content softens as it scrolls beneath. */
+.topbar {
+  background: rgba(248, 248, 246, 0.72);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}

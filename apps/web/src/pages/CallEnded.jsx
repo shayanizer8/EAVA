@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from "react-router-dom";
-import { PhoneIcon } from "../components/Icons.jsx";
+import { MicIcon } from "../components/Icons.jsx";
 import { clock } from "../lib/format.js";
 import { TeamLink } from "../components/CallPanels.jsx";
 import AgentCard from "../components/AgentCard.jsx";
@@ -53,7 +53,7 @@ export default function CallEnded() {
           </dl>
           <div className="lobby-action">
             <button className="start-call" onClick={() => navigate("/")}>
-              <PhoneIcon size={18} /> Start another call
+              <MicIcon size={20} /> Start another call
             </button>
             <p className="lobby-note">The team can review this call, turn by turn, in Session Records.</p>
           </div>
