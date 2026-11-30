@@ -72,7 +72,7 @@ export const CrossIcon = ({ size = 14 }) => (
 
 export const ChevronIcon = ({ size = 18, dir = "right" }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" {...base} aria-hidden="true"
-    style={{ transform: dir === "left" ? "rotate(180deg)" : dir === "down" ? "rotate(90deg)" : undefined }}>
+    style={{ transform: { left: "rotate(180deg)", down: "rotate(90deg)", up: "rotate(-90deg)" }[dir] }}>
     <path d="M9 6l6 6-6 6" />
   </svg>
 );

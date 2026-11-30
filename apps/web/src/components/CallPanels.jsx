@@ -1,14 +1,20 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import { ChevronIcon } from "./Icons.jsx";
 import { ActionPill, VoiceReading } from "./bits.jsx";
 import { session } from "../lib/api.js";
 import { pct } from "../lib/format.js";
 
-// Who the person playing the caller is, and lines they can try.
-export function CallerCard({ situation, compact = false, strip = false }) {
-  if (!situation) return null;
+// Who the person playing the caller is, and lines they can try. The strip version (live
+// call) folds away behind its header; the choice is remembered in this browser.
+const ROLE_KEY = "eava_role_open";
+function roleOpenDefault() {
+  try { return localStorage.getItem(ROLE_KEY) !== "closed"; } catch { return true; }
+}
+
+function CallerDetails({ situation }) {
   return (
-    <section className={`caller-card ${compact ? "compact" : ""} ${strip ? "strip" : ""}`} aria-label="Your role">
-      <div className="label">Your role · {situation.title}</div>
+    <>
       <p className="caller-role">{situation.caller_role}</p>
       <div className="try-lines">
         {situation.try_lines.map(({ hint, line }) => (
@@ -18,6 +24,40 @@ export function CallerCard({ situation, compact = false, strip = false }) {
           </div>
         ))}
       </div>
+    </>
+  );
+}
+
+export function CallerCard({ situation, compact = false, strip = false }) {
+  const [open, setOpen] = useState(roleOpenDefault);
+  if (!situation) return null;
+  if (!strip) {
+    return (
+      <section className={`caller-card ${compact ? "compact" : ""}`} aria-label="Your role">
+        <div className="label">Your role · {situation.title}</div>
+        <CallerDetails situation={situation} />
+      </section>
+    );
+  }
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try { localStorage.setItem(ROLE_KEY, next ? "open" : "closed"); } catch { /* not remembered */ }
+  };
+  return (
+    <section className={`caller-card strip ${open ? "open" : "closed"}`} aria-label="Your role">
+      <button className="caller-toggle" onClick={toggle} aria-expanded={open} aria-controls="caller-details">
+        <span className="label">Your role · {situation.title}</span>
+        <span className="caller-toggle-hint">
+          {open ? "Hide" : "Show"}
+          <ChevronIcon size={16} dir={open ? "down" : "up"} />
+        </span>
+      </button>
+      {open && (
+        <div className="caller-details" id="caller-details">
+          <CallerDetails situation={situation} />
+        </div>
+      )}
     </section>
   );
 }
