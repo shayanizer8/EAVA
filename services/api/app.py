@@ -163,8 +163,10 @@ class StartCall(BaseModel):
     situation: str | None = None
 
 
-def _situation_view(item) -> dict:
+def _situation_view(item, domain: Domain | None = None) -> dict:
+    agent = CONTEXTS[domain] if domain else None
     return {
+        **({"agent": {"name": agent.agent_name, "role": agent.agent_role}} if agent else {}),
         "id": item.id,
         "title": item.title,
         "summary": item.summary,
@@ -185,7 +187,10 @@ def _shown(domain: Domain) -> list:
 def situations() -> dict:
     """The situations offered on the Start Call screen, with the caller card for whoever
     plays the caller."""
-    return {domain.value: [_situation_view(item) for item in _shown(domain)] for domain in CONTEXTS}
+    return {
+        domain.value: [_situation_view(item, domain) for item in _shown(domain)]
+        for domain in CONTEXTS
+    }
 
 
 @app.post("/api/calls")
@@ -213,7 +218,7 @@ def start_call(body: StartCall) -> dict:
     return {
         "session_id": session["id"],
         "code": f"S-{session['number']:04d}",
-        "situation": _situation_view(chosen),
+        "situation": _situation_view(chosen, body.domain),
         "agent_text": opening.text,
         **_speech(opening.text),
     }

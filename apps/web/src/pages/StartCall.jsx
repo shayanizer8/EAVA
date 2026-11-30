@@ -3,14 +3,16 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api.js";
 import { requestMicrophone } from "../lib/voice.js";
 import { MicIcon, SpinnerIcon } from "../components/Icons.jsx";
-import { CallerCard, TeamLink } from "../components/CallPanels.jsx";
+import { TeamLink } from "../components/CallPanels.jsx";
+import AgentCard from "../components/AgentCard.jsx";
 import { DOMAIN_LABEL } from "../lib/format.js";
 
 const RANDOM = "random";
+const DOMAINS = Object.keys(DOMAIN_LABEL);
 
 export default function StartCall() {
   const navigate = useNavigate();
-  const [domain, setDomain] = useState("SuspiciousTransaction");
+  const [domain, setDomain] = useState(DOMAINS[0]);
   const [situations, setSituations] = useState(null); // { domain: [situation, ...] }
   const [picked, setPicked] = useState({}); // domain -> situation id or "random"
   const [status, setStatus] = useState(null); // null | "starting" | "mic" | "connect"
@@ -22,6 +24,7 @@ export default function StartCall() {
   const options = situations?.[domain] || [];
   const choice = picked[domain] ?? options[0]?.id ?? null;
   const selected = options.find((s) => s.id === choice);
+  const agent = options[0]?.agent;
 
   const start = async () => {
     setStatus("starting");
@@ -45,72 +48,97 @@ export default function StartCall() {
   };
 
   return (
-    <div className="call-screen">
-      <header className="call-header">
+    <div className="lobby">
+      <header className="lobby-bar">
         <span className="brand">Emotion-Aware Voice Agent</span>
         <TeamLink />
       </header>
-      <main className="call-center start">
-        <div className="orb small">
-          <span className="ring r3" /><span className="ring r2" /><span className="sphere" />
-        </div>
-        <h1 className="call-title">Talk to the voice agent</h1>
-        <p className="call-sub">Choose a call, read your role, then allow microphone access.</p>
 
-        <div className="segmented" role="radiogroup" aria-label="Call domain">
-          {Object.entries(DOMAIN_LABEL).map(([value, label]) => (
-            <button
-              key={value}
-              role="radio"
-              aria-checked={domain === value}
-              className={domain === value ? "on" : ""}
-              onClick={() => setDomain(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      <main className="lobby-main">
+        <section className="lobby-intro">
+          <h1 className="lobby-title">Talk to the agent. It listens to how you say it, too.</h1>
+          <p className="lobby-sub">
+            The agent decides what to do from your words and the tone of your voice, then
+            answers out loud.
+          </p>
+          <AgentCard agent={agent} state="idle" note={status === "starting" ? "Connecting" : "Ready when you are"} />
+        </section>
 
-        {options.length > 0 && (
-          <div className={`situation-list ${options.length === 1 ? "single" : ""}`} role="radiogroup" aria-label="Call situation">
-            {options.map((item) => (
+        <section className="lobby-panel matte-soft" aria-label="Set up the call">
+          <div className="domain-switch" role="radiogroup" aria-label="Kind of call"
+            style={{ "--index": DOMAINS.indexOf(domain) }}>
+            <span className="domain-thumb" aria-hidden="true" />
+            {DOMAINS.map((value) => (
               <button
-                key={item.id}
+                key={value}
                 role="radio"
-                aria-checked={choice === item.id}
-                className={`situation ${choice === item.id ? "on" : ""}`}
-                onClick={() => setPicked({ ...picked, [domain]: item.id })}
+                aria-checked={domain === value}
+                className={domain === value ? "on" : ""}
+                onClick={() => setDomain(value)}
               >
-                <strong>{item.title}</strong>
-                <span>{item.summary}</span>
+                {DOMAIN_LABEL[value]}
               </button>
             ))}
-            {options.length > 1 && <button
-              role="radio"
-              aria-checked={choice === RANDOM}
-              className={`situation ${choice === RANDOM ? "on" : ""}`}
-              onClick={() => setPicked({ ...picked, [domain]: RANDOM })}
-            >
-              <strong>Surprise me</strong>
-              <span>A random situation; your role appears when the call starts.</span>
-            </button>}
           </div>
-        )}
 
-        {selected && <CallerCard situation={selected} />}
+          {options.length > 1 && (
+            <div className="situation-chips" role="radiogroup" aria-label="Situation">
+              {options.map((item) => (
+                <button key={item.id} role="radio" aria-checked={choice === item.id}
+                  className={choice === item.id ? "on" : ""}
+                  onClick={() => setPicked({ ...picked, [domain]: item.id })}>
+                  {item.title}
+                </button>
+              ))}
+              <button role="radio" aria-checked={choice === RANDOM}
+                className={choice === RANDOM ? "on" : ""}
+                onClick={() => setPicked({ ...picked, [domain]: RANDOM })}>
+                Surprise me
+              </button>
+            </div>
+          )}
 
-        <button className="btn-primary start-btn" onClick={start} disabled={status === "starting"}>
-          {status === "starting" ? <SpinnerIcon size={20} /> : <MicIcon size={20} />}
-          Start Call
-        </button>
-        <p className="fine">Your voice is used only for this session.</p>
+          <div className="brief" key={`${domain}-${choice}`}>
+            {selected ? (
+              <>
+                <div className="brief-head">
+                  <h2>{selected.title}</h2>
+                  <p>{selected.summary}</p>
+                </div>
+                <div className="brief-block">
+                  <span className="brief-label">Your part</span>
+                  <p className="brief-role">{selected.caller_role}</p>
+                </div>
+                <div className="brief-block">
+                  <span className="brief-label">Lines to try</span>
+                  <ul className="brief-lines">
+                    {selected.try_lines.map(({ hint, line }) => (
+                      <li key={line}>
+                        <span className="brief-line">“{line}”</span>
+                        <span className="brief-hint">{hint}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </>
+            ) : (
+              <div className="brief-head">
+                <h2>{choice === RANDOM ? "A situation picked at random" : "Loading the call"}</h2>
+                <p>{choice === RANDOM ? "Your part appears on screen once the call starts." : ""}</p>
+              </div>
+            )}
+          </div>
 
-        {status === "mic" && (
-          <div className="notice"><span className="dot" />Microphone access is required to start a session.</div>
-        )}
-        {status === "connect" && (
-          <div className="notice"><span className="dot red" />Unable to connect. Please try again.</div>
-        )}
+          <div className="lobby-action">
+            <button className="start-call" onClick={start} disabled={status === "starting"}>
+              {status === "starting" ? <SpinnerIcon size={20} /> : <MicIcon size={20} />}
+              {status === "starting" ? "Connecting" : "Start call"}
+            </button>
+            {status === "mic" && <p className="lobby-note warn">Allow microphone access in the browser, then press Start call again.</p>}
+            {status === "connect" && <p className="lobby-note warn">The agent could not be reached. Check that the server is running, then try again.</p>}
+            {!status && <p className="lobby-note">Your voice is used only for this call and is not stored.</p>}
+          </div>
+        </section>
       </main>
     </div>
   );

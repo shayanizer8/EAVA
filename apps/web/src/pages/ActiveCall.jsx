@@ -43,7 +43,7 @@ export default function ActiveCall() {
     let summary = { duration_s: (Date.now() - call.startedAt) / 1000, code: call.code };
     try { summary = await api(`/calls/${call.session_id}/end`, { method: "POST" }); } catch { /* show local duration */ }
     sessionStorage.removeItem("eava_call");
-    navigate("/call/ended", { replace: true, state: summary });
+    navigate("/call/ended", { replace: true, state: { ...summary, situation: call.situation } });
   }, [call, navigate]);
 
   const listen = useCallback(() => {

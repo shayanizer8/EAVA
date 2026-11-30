@@ -41,6 +41,8 @@ class DomainContext:
     greeting: str  # fallback opening
     closing: str  # fallback closing
     situations: tuple[Situation, ...]  # the first is the default
+    agent_name: str = ""  # shown on the Start Call screen
+    agent_role: str = ""
 
 
 SAFETY_RULES = (
@@ -83,6 +85,8 @@ CONTEXTS: dict[Domain, DomainContext] = {
         },
         greeting="Hello, this is Sara from your bank's fraud prevention team.",
         closing="Thank you, that's everything I needed for this payment. Goodbye.",
+        agent_name="Sara",
+        agent_role="Fraud prevention, your bank",
         situations=(
             Situation(
                 id="held-transfer",
@@ -209,6 +213,8 @@ CONTEXTS: dict[Domain, DomainContext] = {
         },
         greeting="Hello, this is Amina from the community care service.",
         closing="Thank you for talking with me. I'll call again next week. Take care.",
+        agent_name="Amina",
+        agent_role="Community care service",
         situations=(
             Situation(
                 id="weekly-check-in",
