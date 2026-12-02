@@ -201,6 +201,20 @@ def test_session_filters_and_delete(client):
     assert client.get(f"/api/sessions/{second['session_id']}", headers=headers).status_code == 404
 
 
+def test_delete_several_sessions(client):
+    headers = login(client)
+    ids = [client.post("/api/calls", json={"domain": "WelfareCheck"}).json()["session_id"] for _ in range(3)]
+    for session_id in ids:
+        turn(client, session_id)
+    body = {"ids": [ids[0], ids[1], ids[0], "unknown"]}
+    assert client.post("/api/sessions/delete", json=body).status_code == 401
+    response = client.post("/api/sessions/delete", json=body, headers=headers)
+    assert response.status_code == 200 and response.json() == {"deleted": 2}
+    remaining = [s["id"] for s in client.get("/api/sessions", headers=headers).json()]
+    assert remaining == [ids[2]]
+    assert client.post("/api/sessions/delete", json={"ids": []}, headers=headers).status_code == 422
+
+
 def test_results_export(client, tmp_path):
     metrics = {
         "examples": 4,

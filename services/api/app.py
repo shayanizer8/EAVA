@@ -21,7 +21,7 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from services.agent.engine import EngineSettings
 from services.agent.replies import AgentWriter, Turn, last_question
@@ -435,6 +435,15 @@ def session_detail(session_id: str, _: Researcher) -> dict:
     if summary is None:
         raise HTTPException(404, "Unknown session.")
     return summary | {"turns": DB.turns(session_id), "escalations": DB.escalations(session_id)}
+
+
+class DeleteSessions(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/sessions/delete")
+def delete_sessions(body: DeleteSessions, _: Researcher) -> dict:
+    return {"deleted": DB.delete_sessions(list(dict.fromkeys(body.ids)))}
 
 
 @app.delete("/api/sessions/{session_id}")

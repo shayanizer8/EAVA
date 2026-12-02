@@ -171,6 +171,14 @@ class Database:
     def delete_session(self, session_id: str) -> None:
         self._write("DELETE FROM sessions WHERE id = ?", (session_id,))
 
+    def delete_sessions(self, session_ids: list[str]) -> int:
+        """Delete several sessions (and, by cascade, their turns) in one transaction."""
+        if not session_ids:
+            return 0
+        marks = ",".join("?" * len(session_ids))
+        with self._lock, self._connect() as db:
+            return db.execute(f"DELETE FROM sessions WHERE id IN ({marks})", session_ids).rowcount
+
     # Turns and escalations
     def add_turn(self, session_id: str, role: str, offset_ms: int, text: str, **fields) -> str:
         turn_id = new_id()

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api.js";
 import { ActionPill, TopBar, VoiceReading } from "../components/bits.jsx";
-import { HandoffIcon, PhoneIcon, TrashIcon } from "../components/Icons.jsx";
+import { CheckIcon, HandoffIcon, PhoneIcon, TrashIcon } from "../components/Icons.jsx";
+import ConfirmDialog from "../components/ConfirmDialog.jsx";
 import { DOMAIN_LABEL, clock, dateLabel, ms, offset, timeLabel } from "../lib/format.js";
 
 const RANGES = [["1", "Last 24 hours"], ["7", "Last 7 days"], ["30", "Last 30 days"], ["", "All time"]];
@@ -15,6 +16,11 @@ export default function Sessions() {
   const [selected, setSelected] = useState(null);
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState("");
+  const [selecting, setSelecting] = useState(false); // select mode: tick calls to delete together
+  const [picked, setPicked] = useState(() => new Set());
+  const [confirm, setConfirm] = useState(null); // { ids, title, message, label } while asking
+  const [confirmError, setConfirmError] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     const query = new URLSearchParams();
@@ -27,6 +33,7 @@ export default function Sessions() {
         setList(rows);
         if (!query.toString()) setTotal(rows.length);
         setSelected((current) => (rows.some((r) => r.id === current) ? current : rows[0]?.id || null));
+        setPicked((current) => new Set(rows.filter((r) => current.has(r.id)).map((r) => r.id)));
       })
       .catch((err) => setError(err.message));
   }, [filters]);
@@ -36,13 +43,48 @@ export default function Sessions() {
     api(`/sessions/${selected}`).then(setDetail).catch((err) => setError(err.message));
   }, [selected]);
 
-  const remove = async () => {
-    if (!detail || !window.confirm(`Delete ${detail.code} and its transcripts? This cannot be undone.`)) return;
-    await api(`/sessions/${detail.id}`, { method: "DELETE" });
-    setList((rows) => rows.filter((r) => r.id !== detail.id));
-    setTotal((n) => (n == null ? n : n - 1));
-    setSelected(null);
+  // Ask before deleting: one call from its detail view, or the calls ticked in select mode.
+  const askDelete = (ids) => {
+    if (!ids.length) return;
+    const one = ids.length === 1 ? list?.find((r) => r.id === ids[0]) : null;
+    setConfirm({
+      ids,
+      title: one ? `Delete session ${one.code}?` : `Delete ${ids.length} sessions?`,
+      message: `${one ? "Its" : "Their"} transcripts, voice readings and decisions will be removed. This can't be undone.`,
+      label: one ? "Delete session" : `Delete ${ids.length} sessions`,
+    });
+    setConfirmError("");
   };
+
+  const runDelete = async () => {
+    setDeleting(true);
+    setConfirmError("");
+    try {
+      await api("/sessions/delete", { method: "POST", body: { ids: confirm.ids } });
+      const gone = new Set(confirm.ids);
+      const remaining = list.filter((r) => !gone.has(r.id));
+      setList(remaining);
+      setTotal((n) => (n == null ? n : Math.max(0, n - gone.size)));
+      // If the open call was deleted, open the first one left.
+      setSelected((current) => (gone.has(current) ? remaining[0]?.id || null : current));
+      setPicked(new Set());
+      setSelecting(false);
+      setConfirm(null);
+    } catch (err) {
+      setConfirmError(err.message || "The sessions could not be deleted. Try again.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const togglePick = (id) => setPicked((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const allPicked = Boolean(list?.length) && list.every((r) => picked.has(r.id));
+  const pickAll = () => setPicked(allPicked ? new Set() : new Set(list.map((r) => r.id)));
+  const stopSelecting = () => { setSelecting(false); setPicked(new Set()); };
 
   const set = (key) => (event) => setFilters({ ...filters, [key]: event.target.value });
   const filtered = JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS);
@@ -99,15 +141,37 @@ export default function Sessions() {
               </div>
               <div className="list-meta">
                 <span className="muted small">{list ? `${list.length} call${list.length === 1 ? "" : "s"}` : "Loading…"}</span>
-                {filtered && <button className="link-btn" onClick={() => setFilters(EMPTY_FILTERS)}>Clear filters</button>}
+                <span className="list-meta-actions">
+                  {filtered && <button className="link-btn" onClick={() => setFilters(EMPTY_FILTERS)}>Clear filters</button>}
+                  {!selecting && list?.length > 0 && (
+                    <button className="link-btn" onClick={() => setSelecting(true)}>Select</button>
+                  )}
+                </span>
               </div>
+              {selecting && (
+                <div className="select-bar" role="toolbar" aria-label="Selected calls">
+                  <button className="link-btn" onClick={pickAll}>{allPicked ? "Select none" : "Select all"}</button>
+                  <span className="muted small" aria-live="polite">{picked.size} selected</span>
+                  <span className="spacer" />
+                  <button className="btn-ghost danger small-btn" disabled={!picked.size}
+                    onClick={() => askDelete([...picked])}>
+                    <TrashIcon /> Delete
+                  </button>
+                  <button className="link-btn" onClick={stopSelecting}>Done</button>
+                </div>
+              )}
               <div className="session-items">
                 {list && list.length === 0 && <p className="muted small pad">No calls match these filters.</p>}
                 {list?.map((row) => (
-                  <button key={row.id} className={`session-item ${row.id === selected ? "on" : ""}`}
-                    onClick={() => setSelected(row.id)}>
+                  <button key={row.id}
+                    className={`session-item ${selecting ? "picking" : ""} ${picked.has(row.id) ? "picked" : ""} ${!selecting && row.id === selected ? "on" : ""}`}
+                    aria-pressed={selecting ? picked.has(row.id) : undefined}
+                    onClick={() => (selecting ? togglePick(row.id) : setSelected(row.id))}>
                     <div className="session-item-top">
-                      <span className="session-code">{row.code}</span>
+                      <span className="session-code">
+                        {selecting && <span className="tick" aria-hidden="true">{picked.has(row.id) && <CheckIcon size={11} />}</span>}
+                        {row.code}
+                      </span>
                       <ActionPill action={row.final_action} />
                     </div>
                     <div className="session-item-sub">
@@ -124,13 +188,23 @@ export default function Sessions() {
             </aside>
 
             <section className="session-detail">
-              {detail ? <SessionDetail detail={detail} onDelete={remove} /> : (
+              {detail ? <SessionDetail detail={detail} onDelete={() => askDelete([detail.id])} /> : (
                 list && list.length > 0 && <p className="muted">Select a call.</p>
               )}
             </section>
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={Boolean(confirm)}
+        title={confirm?.title}
+        message={confirm?.message}
+        confirmLabel={confirm?.label}
+        busy={deleting}
+        error={confirmError}
+        onConfirm={runDelete}
+        onCancel={() => setConfirm(null)}
+      />
     </>
   );
 }
